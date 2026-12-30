@@ -1,0 +1,101 @@
+// Saves everything on this device first (works offline), then keeps the Google Sheet and other devices in step.
+import * as C from './core.js';
+export const S = C.makeState();
+let db; const subs = [];
+export const onChange = f => subs.push(f);
+const emit = why => subs.forEach(f => f(why));
+const pr = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const done = t => new Promise((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error('Could not save on this device.')); });
+
+export const dev = { // small settings that belong to this device only
+  get: (k, d = null) => { try { const v = localStorage.getItem('md_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => { try { v == null ? localStorage.removeItem('md_' + k) : localStorage.setItem('md_' + k, JSON.stringify(v)); } catch {} },
+};
+export async function open() {
+  const rq = indexedDB.open('money-desk', 1);
+  rq.onupgradeneeded = () => { rq.result.createObjectStore('rec', { keyPath: 'id' }); rq.result.createObjectStore('photo', { keyPath: 'id' }); };
+  db = await pr(rq); db.onversionchange = () => db.close();
+  const rows = await pr(db.transaction('rec').objectStore('rec').getAll());
+  rows.forEach(r => S.recs.set(r.id, r)); S.cache = {};
+  if (!rows.length) await saveRaw(C.seed());
+  navigator.storage?.persist?.().catch(() => {});
+}
+async function saveRaw(recs) {
+  if (!recs.length) return;
+  const t = db.transaction('rec', 'readwrite'), o = t.objectStore('rec'); recs.forEach(r => o.put(r)); await done(t);
+  recs.forEach(r => S.recs.set(r.id, r)); S.cache = {};
+}
+export const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const stamp = id => Math.max(Date.now(), (S.recs.get(id)?.u || 0) + 1);
+// write([{id, t, d}]) saves whole records. {id, x:1} deletes, {id, x:0} brings back.
+export async function write(list) {
+  const recs = list.map(r => { const old = S.recs.get(r.id); return { id: r.id, t: r.t || old?.t, u: stamp(r.id), x: r.x ? 1 : 0, s: 1, d: r.d || old?.d || {} }; }).filter(r => r.t);
+  await saveRaw(recs); emit('write'); syncSoon();
+}
+export const save = (t, d, id = uid(t[0])) => { const { id: _, ...c } = d; return write([{ id, t, d: c }]).then(() => id); };
+export const patch = (id, d) => { const r = S.recs.get(id); return write([{ id, d: { ...r.d, ...d } }]); };
+export const remove = (...ids) => write(ids.map(id => ({ id, x: 1 })));
+export const setPref = d => write([{ id: 'settings', t: 'set', d: { ...(S.recs.get('settings')?.d || {}), ...d } }]);
+export async function runDue() { let n = 0; for (let i = 0; i < 3; i++) { const e = C.dueEntries(S); if (!e.length) break; await write(e.map(x => ({ id: x.id, t: 'tx', d: x.d }))); n += e.length; } return n; }
+
+/* ---------- receipt photos ---------- */
+export async function putPhoto(data) { const id = uid('p'); const t = db.transaction('photo', 'readwrite'); t.objectStore('photo').put({ id, data, s: 1 }); await done(t); syncSoon(); return id; }
+export async function getPhoto(id) {
+  const r = await pr(db.transaction('photo').objectStore('photo').get(id)); if (r) return r.data;
+  if (!syncOn()) return null;
+  try { const o = await api('photoGet', { id }); if (o.data) { const t = db.transaction('photo', 'readwrite'); t.objectStore('photo').put({ id, data: o.data, s: 0 }); await done(t); return o.data; } } catch {}
+  return null;
+}
+const allPhotos = () => pr(db.transaction('photo').objectStore('photo').getAll());
+
+/* ---------- sync ---------- */
+export const sync = { state: 'off', msg: '', at: dev.get('syncAt') };
+export const syncOn = () => !!dev.get('key');
+let timer, busy = false, again = false;
+export function syncSoon(ms = 1500) { if (!syncOn()) return; clearTimeout(timer); timer = setTimeout(syncNow, ms); }
+async function api(fn, arg, key = dev.get('key')) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 60000);
+  try {
+    const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn, arg, key }), signal: ac.signal });
+    const j = await r.json(); if (j.e) throw Object.assign(new Error(j.e), { code: j.c }); return j.r;
+  } catch (e) { if (e.code) throw e; throw new Error(navigator.onLine === false ? 'You are offline. Changes are saved on this device.' : e.name === 'AbortError' ? 'The server took too long to answer.' : e.message); }
+  finally { clearTimeout(t); }
+}
+export async function connect(key) { key = key.trim().toUpperCase(); await api('ping', {}, key); dev.set('key', key); dev.set('seq', 0); await syncNow(); if (sync.state === 'error') throw new Error(sync.msg); }
+export function disconnect() { dev.set('key', null); dev.set('seq', null); sync.state = 'off'; emit('sync'); }
+export async function syncNow() {
+  if (!syncOn()) return; if (busy) { again = true; return; }
+  busy = true; sync.state = 'busy'; emit('sync'); let changed = false;
+  try {
+    for (let g = 0; g < 500; g++) {
+      const dirty = [...S.recs.values()].filter(r => r.s).slice(0, 300), seq = dev.get('seq', 0);
+      const r = await api('sync', { since: seq, recs: dirty.map(({ id, t, u, x, d }) => ({ id, t, u, x, d })) });
+      const got = [];
+      for (const n of r.recs) { const o = S.recs.get(n.id); if (!o || n.u > o.u || (n.u === o.u && o.s)) { got.push({ ...n, s: 0 }); if (!o || n.u > o.u) changed = true; } }
+      const have = new Set(got.map(n => n.id));
+      for (const o of dirty) { const c = S.recs.get(o.id); if (c.u === o.u && !have.has(o.id)) got.push({ ...c, s: 0 }); }
+      await saveRaw(got); dev.set('seq', r.seq);
+      if (!r.more && ![...S.recs.values()].some(x => x.s)) break;
+    }
+    for (const p of await allPhotos()) if (p.s) { await api('photoPut', { id: p.id, data: p.data }); const t = db.transaction('photo', 'readwrite'); t.objectStore('photo').put({ ...p, s: 0 }); await done(t); }
+    sync.state = 'ok'; sync.msg = ''; sync.at = Date.now(); dev.set('syncAt', sync.at);
+  } catch (e) { sync.state = 'error'; sync.msg = e.message; if (e.code === 'KEY') sync.msg = 'The sync key is not correct.'; }
+  busy = false; emit(changed ? 'remote' : 'sync'); if (again) { again = false; syncSoon(300); }
+}
+
+/* ---------- backup ---------- */
+export async function backupBlob() { return new Blob([JSON.stringify({ app: 'money-desk', v: 1, at: new Date().toISOString(), recs: [...S.recs.values()].map(({ s, ...r }) => r), photos: (await allPhotos()).map(({ s, ...p }) => p) })], { type: 'application/json' }); }
+export async function restore(text) {
+  let j; try { j = JSON.parse(text); } catch { throw new Error('This file is not a Money Desk backup.'); }
+  if (j?.app !== 'money-desk' || !Array.isArray(j.recs)) throw new Error('This file is not a Money Desk backup.');
+  const ok = j.recs.filter(r => typeof r.id === 'string' && /^[\w-]{1,120}$/.test(r.id) && C.TYPES.includes(r.t) && r.d && typeof r.d === 'object'), ids = new Set(ok.map(r => r.id));
+  if (!ok.length) throw new Error('This backup is empty.');
+  await write([...[...S.recs.values()].filter(r => !ids.has(r.id) && !r.x).map(r => ({ id: r.id, x: 1 })), ...ok.map(r => ({ id: r.id, t: r.t, d: r.d, x: r.x }))]);
+  const t = db.transaction('photo', 'readwrite'); for (const p of j.photos || []) if (/^[\w-]+$/.test(p.id) && /^data:image\//.test(p.data)) t.objectStore('photo').put({ id: p.id, data: p.data, s: 1 }); await done(t);
+  return ok.filter(r => r.t === 'tx' && !r.x).length;
+}
+export async function eraseAll() {
+  await write([...S.recs.values()].filter(r => !r.x || r.t === 'set').map(r => ({ id: r.id, x: 1, d: r.t === 'set' ? {} : undefined })));
+  await write(C.seed());
+}
+export async function wipeDevice() { db.close(); await new Promise(ok => { const r = indexedDB.deleteDatabase('money-desk'); r.onsuccess = r.onerror = r.onblocked = ok; }); try { Object.keys(localStorage).filter(k => k.startsWith('md_')).forEach(k => localStorage.removeItem(k)); } catch {} }

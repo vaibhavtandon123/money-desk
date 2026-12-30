@@ -1,0 +1,225 @@
+// Money Desk core: dates, money, balances, card cycles, repeats. No screen code here, so it can be tested on its own.
+// All money is kept as whole paise (1 rupee = 100) so totals never drift.
+
+export const TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set'];
+export const DEFAULTS = {
+  monthStart: 1, weekStart: 0, carry: false, start: 'daily', swipe: 'date', autocomplete: true, timeInput: false,
+  showDesc: false, order: 'amount', cardMode: 'time', repShow: 'date', subcat: true, decimals: 2,
+  currency: 'INR', symbol: '₹', symPos: 'front', colors: 'ex', theme: 'dark',
+};
+
+/* ---------- dates (always 'YYYY-MM-DD') ---------- */
+const p2 = n => String(n).padStart(2, '0');
+export const iso = d => `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
+export const toD = s => new Date(s + 'T00:00:00Z');
+export const today = (now = new Date()) => `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
+export const nowTime = (now = new Date()) => `${p2(now.getHours())}:${p2(now.getMinutes())}`;
+export const addDays = (s, n) => { const d = toD(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+export const daysIn = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate(); // m = 1..12
+export const ymd = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, 1)); y = t.getUTCFullYear(); m = t.getUTCMonth() + 1; return `${y}-${p2(m)}-${p2(Math.min(d, daysIn(y, m)))}`; };
+export const addMonths = (s, n) => { const [y, m, d] = s.split('-').map(Number); return ymd(y, m + n, d); };
+export const dow = s => toD(s).getUTCDay();
+export const ymAdd = (ym, n) => addMonths(ym + '-01', n).slice(0, 7);
+export const validDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(toD(s)) && iso(toD(s)) === s;
+export const diffDays = (a, b) => Math.round((toD(b) - toD(a)) / 864e5);
+
+// The period a month covers when months start on another day than the 1st
+export function monthRange(ym, startDay = 1) {
+  const [y, m] = ym.split('-').map(Number);
+  return { from: ymd(y, m, startDay), to: addDays(ymd(y, m + 1, startDay), -1) };
+}
+export function monthOf(date, startDay = 1) {
+  const ym = date.slice(0, 7);
+  return date >= monthRange(ym, startDay).from ? ym : ymAdd(ym, -1);
+}
+export const weekStartOf = (date, ws = 0) => addDays(date, -((dow(date) - ws + 7) % 7));
+
+/* ---------- money ---------- */
+export function parseAmt(s) {
+  if (typeof s === 'number') return Math.round(s * 100);
+  const t = String(s ?? '').replace(/[^\d.\-]/g, ''); const n = parseFloat(t);
+  return isFinite(n) ? Math.round(n * 100) : 0;
+}
+export function fmtNum(p, dec = 2, cur = 'INR') {
+  const neg = p < 0, v = Math.abs(p) / 100;
+  const s = v.toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  return (neg && /[1-9]/.test(s) ? '-' : '') + s;
+}
+// Calculator line such as "120+30×2". Returns paise, or null if it cannot be worked out.
+export function calc(expr) {
+  const src = String(expr).replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/[\s,]/g, '').replace(/[+\-*/.]+$/, '');
+  if (!src) return 0;
+  const tok = src.match(/\d+\.?\d*|\.\d+|[+\-*/]/g);
+  if (!tok || tok.join('') !== src) return null;
+  const nums = [], ops = []; let sign = 1, want = true;
+  for (const t of tok) {
+    if (/[+\-*/]/.test(t)) { if (want) { if (t === '-') { sign = -sign; continue; } if (t === '+') continue; return null; } ops.push(t); want = true; }
+    else { if (!want) return null; nums.push(sign * parseFloat(t)); sign = 1; want = false; }
+  }
+  if (want) return null;
+  for (let i = 0; i < ops.length;) {
+    if (ops[i] === '*' || ops[i] === '/') {
+      if (ops[i] === '/' && nums[i + 1] === 0) return null;
+      nums.splice(i, 2, ops[i] === '*' ? nums[i] * nums[i + 1] : nums[i] / nums[i + 1]); ops.splice(i, 1);
+    } else i++;
+  }
+  let r = nums[0]; ops.forEach((o, i) => { r = o === '+' ? r + nums[i + 1] : r - nums[i + 1]; });
+  r = Math.round((r + Number.EPSILON) * 100);
+  return isFinite(r) && Math.abs(r) < 1e14 ? r : null;
+}
+
+/* ---------- state ----------
+   S = { recs: Map(id -> {id,t,u,x,s,d}) }. live(S,'tx') gives [{id, ...d}] without deleted ones. */
+export function makeState() { return { recs: new Map(), cache: {} }; }
+export function put(S, rec) { S.recs.set(rec.id, rec); S.cache = {}; }
+export function live(S, t) {
+  if (!S.cache[t]) {
+    const out = []; for (const r of S.recs.values()) if (r.t === t && !r.x) out.push({ ...r.d, id: r.id });
+    if (t === 'tx') out.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.time || '').localeCompare(a.time || '') || (b.c || 0) - (a.c || 0) || (a.id < b.id ? 1 : -1));
+    else out.sort((a, b) => (a.o ?? 1e9) - (b.o ?? 1e9) || String(a.name || '').localeCompare(String(b.name || '')));
+    S.cache[t] = out;
+  }
+  return S.cache[t];
+}
+export function get(S, id) { const r = S.recs.get(id); return r && !r.x ? { ...r.d, id } : null; }
+export const settings = S => S.cache._set || (S.cache._set = { ...DEFAULTS, ...(S.recs.get('settings')?.d || {}) });
+export const kindOf = (S, accId) => { const a = get(S, accId); return a ? (get(S, a.grp)?.kind || 'other') : 'other'; };
+// Debit cards spend straight from their linked bank account
+export function realAcc(S, id) { const a = get(S, id); return a && a.link && get(S, a.link) && kindOf(S, id) === 'debit' ? a.link : id; }
+
+/* ---------- balances ---------- */
+// How one entry moves money: [[accountId, paise], ...]
+export function moves(S, x) {
+  const A = realAcc(S, x.acc);
+  if (x.k === 'in') return [[A, x.a]];
+  if (x.k === 'ex') return [[A, -x.a]];
+  if (x.k === 'adj') return [[A, x.a]];
+  if (x.k === 'tr') return [[A, -(x.a + (x.fee || 0))], [realAcc(S, x.to), x.a]];
+  return [];
+}
+export function balances(S, upto = today()) {
+  const key = 'bal' + upto; if (S.cache[key]) return S.cache[key];
+  const m = {}; for (const x of live(S, 'tx')) if (x.date <= upto) for (const [a, v] of moves(S, x)) m[a] = (m[a] || 0) + v;
+  return S.cache[key] = m;
+}
+export function worth(S, upto = today()) {
+  const b = balances(S, upto); let as = 0, li = 0;
+  for (const a of live(S, 'acc')) { if (a.noTotal || a.hidden || (kindOf(S, a.id) === 'debit' && a.link)) continue; const v = b[a.id] || 0; if (v >= 0) as += v; else li -= v; }
+  return { assets: as, liab: li, total: as - li };
+}
+
+/* ---------- income and expense lines ----------
+   One place decides what counts as income or expense, so every screen shows the same totals. */
+export function flows(S, x) {
+  const st = settings(S), out = [], lump = st.cardMode === 'lump';
+  if (x.k === 'ex') { if (!(lump && kindOf(S, x.acc) === 'card')) out.push({ k: 'ex', a: x.a, cat: x.cat, x }); }
+  else if (x.k === 'in') { if (!(lump && kindOf(S, x.acc) === 'card')) out.push({ k: 'in', a: x.a, cat: x.cat, x }); }
+  else if (x.k === 'tr') {
+    const f = get(S, x.acc), t = get(S, x.to);
+    if (lump && kindOf(S, x.to) === 'card' && kindOf(S, x.acc) !== 'card') out.push({ k: 'ex', a: x.a, cat: '_card', x });
+    else if (t?.asExp && !f?.asExp) out.push({ k: 'ex', a: x.a, cat: '_a:' + x.to, x });
+    else if (f?.asExp && !t?.asExp) out.push({ k: 'in', a: x.a, cat: '_a:' + x.acc, x });
+    if (x.fee) out.push({ k: 'ex', a: x.fee, cat: '_fee', x });
+  }
+  return out;
+}
+export const inRange = (S, from, to) => live(S, 'tx').filter(x => x.date >= from && x.date <= to);
+export function totals(S, txs) { let i = 0, e = 0; for (const x of txs) for (const f of flows(S, x)) f.k === 'in' ? i += f.a : e += f.a; return { in: i, ex: e, net: i - e }; }
+export function catInfo(S, id) {
+  if (id === '_fee') return { id, name: 'Transfer fees', icon: '🏦' };
+  if (id === '_card') return { id, name: 'Card payment', icon: '💳' };
+  if (id?.startsWith('_a:')) return { id, name: get(S, id.slice(3))?.name || 'Deleted account', icon: '🏦' };
+  const r = id && S.recs.get(id); return r?.d?.name ? { ...r.d, id } : { id: '_none', name: 'No category', icon: '▫️' };
+}
+export const rootCat = (S, id) => { const c = catInfo(S, id); return c.par && get(S, c.par) ? c.par : c.id; };
+export function byCat(S, txs, k) {
+  const m = new Map(); let sum = 0;
+  for (const x of txs) for (const f of flows(S, x)) if (f.k === k) { const r = rootCat(S, f.cat); m.set(r, (m.get(r) || 0) + f.a); sum += f.a; }
+  return { sum, rows: [...m].map(([id, a]) => ({ id, a, pc: sum ? a / sum * 100 : 0 })).sort((a, b) => b.a - a.a) };
+}
+export const carryBefore = (S, from) => totals(S, live(S, 'tx').filter(x => x.date < from)).net;
+
+/* ---------- credit cards ----------
+   settle = the day a new billing cycle starts. pay = the day the bill is paid. */
+export function cardInfo(S, accId, on = today()) {
+  const a = get(S, accId); if (!a) return null;
+  const sd = a.settle || 1, pd = a.pay || 15, [y, m] = on.split('-').map(Number);
+  let start = ymd(y, m, sd); if (start > on) start = ymd(y, m - 1, sd);
+  const [sy, sm] = start.split('-').map(Number);
+  let due = ymd(sy, sm, pd); if (due < start) due = ymd(sy, sm + 1, pd);
+  let before = 0, spent = 0, paid = 0;
+  for (const x of live(S, 'tx')) {
+    if (x.date > on) continue;
+    for (const [id, v] of moves(S, x)) if (id === accId) {
+      if (x.date < start) before -= v;
+      else if (x.k === 'tr' && x.to === accId) paid += v; else spent -= v;
+    }
+  }
+  let payable = before - paid, outst = spent;
+  if (payable < 0) { outst += payable; payable = 0; }
+  if (outst < 0 && payable > 0) { const c = Math.min(payable, -outst); payable -= c; outst += c; }
+  return { start, end: addDays(ymd(sy, sm + 1, sd), -1), billFrom: ymd(sy, sm - 1, sd), billTo: addDays(start, -1), due, payable, outst };
+}
+
+/* ---------- repeats ---------- */
+export const FREQ = {
+  d1: 'Daily', wd: 'Weekdays', we: 'Weekends', w1: 'Weekly', w2: 'Every 2 weeks', w4: 'Every 4 weeks', m1: 'Monthly', eom: 'End of month',
+  m2: 'Every 2 months', m3: 'Every 3 months', m4: 'Every 4 months', m6: 'Every 6 months', y1: 'Yearly',
+};
+export function repDates(r, upto) {
+  const out = [], f = r.freq, end = r.end && r.end < upto ? r.end : upto;
+  for (let i = 0; i < 6000; i++) {
+    let d;
+    if (f === 'd1' || f === 'wd' || f === 'we') d = addDays(r.start, i);
+    else if (f[0] === 'w') d = addDays(r.start, i * 7 * +f[1]);
+    else if (f === 'eom') { const [y, m] = r.start.split('-').map(Number); d = ymd(y, m + i, 31); }
+    else if (f === 'y1') d = addMonths(r.start, 12 * i);
+    else d = addMonths(r.start, i * +f[1]);
+    if (d > end) break;
+    if (r.after && d <= r.after) continue;
+    const w = dow(d); if (f === 'wd' && (w === 0 || w === 6)) continue; if (f === 'we' && w > 0 && w < 6) continue;
+    out.push(d);
+  }
+  return out;
+}
+export function nextRep(r, after = today()) { return repDates(r, addDays(after, 400)).find(d => d > after) || null; }
+// Entries that should exist by now but do not. Ids are fixed per date, so two devices never add the same one twice.
+export function dueEntries(S, now = today()) {
+  const out = [], st = settings(S), upto = st.repShow === 'month' ? monthRange(monthOf(now, st.monthStart), st.monthStart).to : now;
+  for (const r of live(S, 'rep')) for (const d of repDates(r, upto)) { const id = `rp_${r.id}_${d}`; if (!S.recs.has(id)) out.push({ id, d: { ...r.tpl, date: d, rep: r.id, c: Date.now() } }); }
+  for (const a of live(S, 'acc')) {
+    if (!a.auto || !a.bill || !get(S, a.bill) || kindOf(S, a.id) !== 'card') continue;
+    let on = a.autoFrom || now;
+    for (let i = 0; i < 24; i++) {
+      const [y, m] = on.split('-').map(Number), d = ymd(y, m, a.pay || 15);
+      if (d > now) break;
+      const id = `ap_${a.id}_${d}`;
+      if (d >= (a.autoFrom || now) && !S.recs.has(id)) { const amt = cardInfo(S, a.id, d).payable; if (amt > 0) out.push({ id, d: { k: 'tr', date: d, a: amt, acc: a.bill, to: a.id, note: 'Card bill (auto)', c: Date.now() } }); }
+      on = ymd(y, m + 1, 1);
+    }
+  }
+  return out;
+}
+export function splitInstallments(a, n) { const b = Math.floor(a / n); return Array.from({ length: n }, (_, i) => i ? b : a - b * (n - 1)); }
+
+/* ---------- budgets ---------- */
+export function budgetFor(S, cat, ym) { const b = get(S, 'bud_' + cat); return b ? (b.by?.[ym] ?? b.a ?? 0) : 0; }
+export function budgetTotal(S, ym) { const t = budgetFor(S, 'all', ym); return t || live(S, 'cat').filter(c => c.k === 'ex' && !c.par).reduce((s, c) => s + budgetFor(S, c.id, ym), 0); }
+
+/* ---------- first run ---------- */
+export function seed() {
+  const R = [], add = (id, t, d) => R.push({ id, t, u: 1, x: 0, s: 1, d });
+  [['cash', 'Cash'], ['bank', 'Bank Accounts'], ['card', 'Credit Cards'], ['debit', 'Debit Cards'], ['savings', 'Savings'], ['prepaid', 'Wallets & Prepaid'], ['invest', 'Investments'], ['overdraft', 'Overdrafts'], ['loan', 'Loans'], ['insurance', 'Insurance'], ['person', 'People (Lending)'], ['other', 'Others']]
+    .forEach(([k, n], i) => add('grp_' + k, 'grp', { name: n, kind: k, o: i }));
+  add('acc_cash', 'acc', { grp: 'grp_cash', name: 'Cash', o: 0 });
+  add('acc_bank', 'acc', { grp: 'grp_bank', name: 'Bank', o: 0 });
+  add('acc_card', 'acc', { grp: 'grp_card', name: 'Credit Card', o: 0, settle: 21, pay: 1, bill: 'acc_bank' });
+  [['Food', '🍜'], ['Bills & Rent', '🧾'], ['Transport', '🚕'], ['Car & Fuel', '⛽'], ['Subscriptions', '🔁'], ['Gear', '📷', 1], ['Work Travel', '🧳', 1], ['Shopping', '🛍️'], ['Household', '🪑'], ['Clothes', '👕'], ['Health', '💊'], ['Social Life', '🎉'], ['Education', '📚'], ['Gift', '🎁'], ['Other', '📦']]
+    .forEach(([n, ic, w], i) => add('cat_ex' + i, 'cat', { k: 'ex', name: n, icon: ic, o: i, ...(w ? { wk: 1 } : {}) }));
+  [['Client Payment', '🎬', 1], ['Rent Received', '🏠'], ['Salary', '💰'], ['Refund', '↩️'], ['Interest', '🏦'], ['Other', '📦']]
+    .forEach(([n, ic, w], i) => add('cat_in' + i, 'cat', { k: 'in', name: n, icon: ic, o: i, ...(w ? { wk: 1 } : {}) }));
+  return R;
+}
+
+/* ---------- merge (newest change wins) ---------- */
+export function mergeIn(S, rec) { const old = S.recs.get(rec.id); if (old && old.u >= rec.u) return false; put(S, { ...rec, s: 0 }); return true; }

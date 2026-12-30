@@ -1,0 +1,112 @@
+/* Money Desk backend. Data lives in the "Money Desk" sheet in Google Drive: My Apps / Money Desk.
+ * First time: choose "setup" in the function list, press Run, press Allow, and copy the SYNC KEY from the log.
+ * After that this project keeps itself up to date from GitHub. */
+var APP_VERSION = '1.0.0';
+var AUTO_SRC = 'https://raw.githubusercontent.com/vaibhavtandon123/money-desk/main/apps-script/Code.gs.txt';
+var TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set'];
+var HEAD = ['id', 'type', 'updated', 'deleted', 'seq', 'json'];
+
+function props_() { return PropertiesService.getScriptProperties(); }
+function child_(p, n) { var it = p.getFoldersByName(n); return it.hasNext() ? it.next() : p.createFolder(n); }
+function folder_() { return child_(child_(DriveApp.getRootFolder(), 'My Apps'), 'Money Desk'); }
+
+function setup() {
+  var p = props_(), ss;
+  if (!p.getProperty('SHEET')) {
+    ss = SpreadsheetApp.create('Money Desk'); DriveApp.getFileById(ss.getId()).moveTo(folder_());
+    var s = ss.getSheets()[0]; s.setName('Data'); s.getRange(1, 1, s.getMaxRows(), 6).setNumberFormat('@'); s.getRange(1, 1, 1, 6).setValues([HEAD]).setFontWeight('bold'); s.setFrozenRows(1);
+    p.setProperty('SHEET', ss.getId()); p.setProperty('SEQ', '0');
+  }
+  if (!p.getProperty('KEY')) newKey_();
+  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('daily').timeBased().atHour(3).everyDays(1).create();
+  ScriptApp.newTrigger('autoUpdate').timeBased().everyMinutes(10).create();
+  Logger.log('SYNC KEY: ' + p.getProperty('KEY')); Logger.log('Keep this key private. Anyone who has it can read your entries.');
+}
+function showKey() { Logger.log('SYNC KEY: ' + props_().getProperty('KEY')); }
+function changeKey() { newKey_(); showKey(); } // use this if a device is lost
+function newKey_() {
+  var A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', h = [], out = '';
+  while (h.length < 20) h = h.concat(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid()));
+  for (var i = 0; i < 20; i++) out += (i && i % 4 === 0 ? '-' : '') + A.charAt((h[i] + 256) % 32);
+  props_().setProperty('KEY', out);
+}
+
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function doGet() { return json_({ ok: true, info: 'Money Desk backend ' + APP_VERSION }); }
+function doPost(e) {
+  var lock = null;
+  try {
+    var q = JSON.parse((e && e.postData && e.postData.contents) || '{}'), key = props_().getProperty('KEY');
+    if (!key) return json_({ e: 'Run setup in Apps Script first.', c: 'SETUP' });
+    if (String(q.key || '') !== key) { Utilities.sleep(400); return json_({ e: 'The sync key is not correct.', c: 'KEY' }); }
+    if (q.fn === 'ping') return json_({ r: { v: APP_VERSION } });
+    if (q.fn === 'photoGet') return json_({ r: photoGet_(q.arg || {}) });
+    if (q.fn !== 'sync' && q.fn !== 'photoPut') return json_({ e: 'Unknown action.' });
+    lock = LockService.getScriptLock(); if (!lock.tryLock(25000)) { lock = null; return json_({ e: 'The server is busy. It will try again by itself.' }); }
+    return json_({ r: q.fn === 'sync' ? sync_(q.arg || {}) : photoPut_(q.arg || {}) });
+  } catch (x) { console.error(x && x.stack || x); return json_({ e: typeof x === 'string' ? x : 'Something went wrong on the server.' }); }
+  finally { if (lock) lock.releaseLock(); }
+}
+
+// Takes changed records, keeps the newest of each, and returns everything that changed since the caller's last sync.
+function sync_(a) {
+  var p = props_(), seq = Number(p.getProperty('SEQ') || 0), since = Number(a.since || 0), recs = (a.recs || []).slice(0, 500);
+  if (since > seq) since = 0;
+  if (!recs.length && since === seq) return { seq: seq, recs: [] };
+  var sh = SpreadsheetApp.openById(p.getProperty('SHEET')).getSheetByName('Data'), n = sh.getLastRow() - 1, rows = n > 0 ? sh.getRange(2, 1, n, 6).getValues() : [];
+  var at = {}, add = [], dirty = {}, i, r;
+  for (i = 0; i < rows.length; i++) at[rows[i][0]] = i;
+  for (i = 0; i < recs.length; i++) {
+    r = recs[i]; if (!r || !/^[\w-]{1,120}$/.test(r.id) || TYPES.indexOf(r.t) < 0 || !(r.u > 0)) continue;
+    var js = JSON.stringify(r.d || {}); if (js.length > 45000) throw 'One entry is too long to save. Shorten its description.';
+    var k = at[r.id], v = [r.id, r.t, String(Math.min(r.u, Date.now() + 864e5)), r.x ? '1' : '0', '', js];
+    if (k === undefined) { v[4] = String(++seq); at[r.id] = rows.length; rows.push(v); add.push(v); }
+    else if (r.u > Number(rows[k][2])) { v[4] = String(++seq); rows[k] = v; if (k < n) dirty[k] = 1; else add[k - n] = v; }
+  }
+  var ks = Object.keys(dirty).map(Number).sort(function (x, y) { return x - y; });
+  for (i = 0; i < ks.length;) { var j = i; while (j + 1 < ks.length && ks[j + 1] === ks[j] + 1) j++; sh.getRange(ks[i] + 2, 1, j - i + 1, 6).setNumberFormat('@').setValues(rows.slice(ks[i], ks[j] + 1)); i = j + 1; }
+  if (add.length) { if (sh.getMaxRows() < n + 1 + add.length) sh.insertRowsAfter(sh.getMaxRows(), add.length + 500); sh.getRange(n + 2, 1, add.length, 6).setNumberFormat('@').setValues(add); }
+  SpreadsheetApp.flush(); p.setProperty('SEQ', String(seq));
+  var out = []; for (i = 0; i < rows.length; i++) if (Number(rows[i][4]) > since) out.push(rows[i]);
+  out.sort(function (x, y) { return x[4] - y[4]; }); var more = out.length > 2000; if (more) out = out.slice(0, 2000);
+  return { seq: more ? Number(out[out.length - 1][4]) : seq, more: more, recs: out.map(function (v) { return { id: v[0], t: v[1], u: Number(v[2]), x: v[3] === '1' || v[3] === 1 ? 1 : 0, d: JSON.parse(v[5] || '{}') }; }) };
+}
+
+function photoPut_(a) {
+  if (!/^[\w-]{4,60}$/.test(a.id)) throw 'Bad photo.'; var m = String(a.data || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/); if (!m) throw 'Bad photo.';
+  var f = child_(folder_(), 'Receipts'), name = a.id + '.jpg'; if (!f.getFilesByName(name).hasNext()) f.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], name)); return { ok: 1 };
+}
+function photoGet_(a) {
+  if (!/^[\w-]{4,60}$/.test(a.id)) throw 'Bad photo.'; var it = child_(folder_(), 'Receipts').getFilesByName(a.id + '.jpg'); if (!it.hasNext()) return { data: null };
+  var b = it.next().getBlob(); return { data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
+}
+
+// Every night: a readable list of entries, and a dated copy of the sheet (the last 14 are kept).
+function daily() {
+  var ss = SpreadsheetApp.openById(props_().getProperty('SHEET')), sh = ss.getSheetByName('Data'), n = sh.getLastRow() - 1, N = {}, tx = [], K = { 'in': 'Income', ex: 'Expense', tr: 'Transfer', adj: 'Balance' };
+  if (n > 0) sh.getRange(2, 1, n, 6).getValues().forEach(function (v) { var d = JSON.parse(v[5] || '{}'); if (d.name) N[v[0]] = d.name; if (v[1] === 'tx' && String(v[3]) !== '1') tx.push(d); });
+  tx.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+  var safe = function (s) { s = String(s || ''); return /^[=+\-@]/.test(s) ? "'" + s : s; };
+  var rows = [['Date', 'Type', 'Amount', 'Account', 'Category or To', 'Note', 'Client', 'Description']].concat(tx.map(function (d) { return [d.date, K[d.k] || '', d.a / 100, safe(N[d.acc]), safe(N[d.k === 'tr' ? d.to : d.cat]), safe(d.note), safe(d.client), safe(d.desc)]; }));
+  var e = ss.getSheetByName('Entries') || ss.insertSheet('Entries', 0); e.clearContents(); if (e.getMaxRows() < rows.length) e.insertRowsAfter(e.getMaxRows(), rows.length - e.getMaxRows()); e.getRange(1, 1, rows.length, 8).setValues(rows); e.getRange(1, 1, 1, 8).setFontWeight('bold'); e.setFrozenRows(1);
+  var b = child_(folder_(), 'Backups'); DriveApp.getFileById(ss.getId()).makeCopy('Money Desk ' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd'), b);
+  var fs = [], it = b.getFiles(); while (it.hasNext()) fs.push(it.next()); fs.filter(function (f) { return /^Money Desk \d{4}-/.test(f.getName()); }).sort(function (x, y) { return y.getName() < x.getName() ? -1 : 1; }).slice(14).forEach(function (f) { f.setTrashed(true); });
+}
+
+// Same self-update as OSOA Desk: when GitHub has a newer version, this project replaces its own code and moves the live web app to it.
+function verNum_(v) { return String(v || '0').split('.').reduce(function (a, x) { return a * 1000 + (parseInt(x, 10) || 0); }, 0); }
+function autoApi_(method, path, body) {
+  var o = { method: method, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }; if (body) { o.contentType = 'application/json'; o.payload = JSON.stringify(body); }
+  var r = UrlFetchApp.fetch('https://script.googleapis.com/v1/projects/' + ScriptApp.getScriptId() + path, o), t = r.getContentText(); if (r.getResponseCode() >= 300) throw 'Apps Script API ' + r.getResponseCode() + ': ' + t.slice(0, 300); return t ? JSON.parse(t) : {};
+}
+function autoUpdate() {
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(2000)) return;
+  try {
+    var res = UrlFetchApp.fetch(AUTO_SRC + '?t=' + Date.now(), { muteHttpExceptions: true }); if (res.getResponseCode() !== 200) return;
+    var src = res.getContentText(), m = src.match(/var APP_VERSION = '([0-9.]+)'/); if (!m || verNum_(m[1]) <= verNum_(APP_VERSION)) return;
+    var c = autoApi_('get', '/content'), found = false; c.files.forEach(function (f) { if (!found && f.type === 'SERVER_JS' && String(f.source).indexOf('var APP_VERSION') >= 0) { f.source = src; found = true; } }); if (!found) return;
+    autoApi_('put', '/content', { files: c.files }); var v = autoApi_('post', '/versions', { description: 'v' + m[1] + ' (auto from GitHub)' }).versionNumber;
+    (autoApi_('get', '/deployments?pageSize=50').deployments || []).forEach(function (d) { if ((d.deploymentConfig || {}).versionNumber && (d.entryPoints || []).some(function (x) { return x.entryPointType === 'WEB_APP'; })) autoApi_('put', '/deployments/' + d.deploymentId, { deploymentConfig: { scriptId: ScriptApp.getScriptId(), versionNumber: v, manifestFileName: 'appsscript', description: 'v' + m[1] } }); });
+  } catch (x) { console.error('Auto update: ' + x); } finally { lock.releaseLock(); }
+}
