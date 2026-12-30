@@ -26,7 +26,7 @@ export const P = {
     let ym = uiState.ym, tab = 'ex', show = false; const sel = { in: new Set(), ex: new Set(), acc: new Set(), tag: new Set() };
     const get = () => { const r = range(ym), cats = sel.in.size + sel.ex.size; return C.inRange(S, r.from, r.to).filter(x => (!cats || C.flows(S, x).some(f => sel[f.k].has(C.rootCat(S, f.cat)))) && (!sel.acc.size || sel.acc.has(x.acc) || sel.acc.has(x.to)) && (!sel.tag.size || x.tags?.some(t => sel.tag.has(t)))); };
     const p = push({
-      title: 'Filter', head: () => monNav(ymLabel(ym), 'fm') + subs('ft', tab, [['in', 'Income'], ['ex', 'Expenses'], ['acc', 'Accounts'], ['tag', 'Tags']]), top: () => totBar(C.totals(S, get())),
+      title: 'Filter', head: () => monNav(ymLabel(ym), 'fm') + subs('ft', tab, [['in', 'Income'], ['ex', 'Exp.'], ['acc', 'Accounts'], ['tag', 'Tags']]), top: () => totBar(C.totals(S, get())),
       body() {
         if (show) { const t = get(); return t.length ? dayList(t) : U.empty('Nothing matches this filter', 'filter'); }
         const r = range(ym), base = C.inRange(S, r.from, r.to), am = tab === 'in' || tab === 'ex' ? Object.fromEntries(C.byCat(S, base, tab).rows.map(x => [x.id, x.a])) : {};

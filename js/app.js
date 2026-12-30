@@ -5,7 +5,7 @@ import { openEntry, openTxMenu } from './entry.js';
 import { P } from './pages.js';
 import { lockStart } from './lock.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -31,7 +31,7 @@ export function dayList(txs, sel) {
   const days = new Map(); txs.forEach(x => days.has(x.date) ? days.get(x.date).push(x) : days.set(x.date, [x]));
   return [...days].map(([d, xs]) => { const t = C.totals(S, xs), w = C.dow(d); return `<div class="day"><button class="dh" data-a="addOn" data-v="${d}" aria-label="Add an entry on ${dLabel(d)}"><span class="d num">${d.slice(8)}</span><span class="pill ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</span><span class="sm mut grow">${d.slice(5, 7)}.${d.slice(0, 4)}</span><span class="a">${M(t.in, 'in')}</span><span class="a">${M(t.ex, 'ex')}</span></button>${xs.map(x => txRow(x, { sel: sel?.has(x.id) })).join('')}</div>`; }).join('');
 }
-export const totBar = (t, l = ['Income', 'Expenses', 'Total']) => `<div class="tot"><div>${l[0]}<b class="num in">${esc(money(t.in, false))}</b></div><div>${l[1]}<b class="num ex">${esc(money(t.ex, false))}</b></div><div>${l[2]}<b class="num">${esc(money(t.net, false))}</b></div></div>`;
+export const totBar = (t, l = ['Income', 'Exp.', 'Total']) => `<div class="tot"><div>${l[0]}<b class="num in">${esc(money(t.in, false))}</b></div><div>${l[1]}<b class="num ex">${esc(money(t.ex, false))}</b></div><div>${l[2]}<b class="num">${esc(money(t.net, false))}</b></div></div>`;
 export const monNav = (label, a = 'mon') => `<div class="mon">${ib('left', a, 'Previous', -1)}<button class="lab" data-a="pickMon">${esc(label)}</button>${ib('right', a, 'Next', 1)}</div>`;
 export const segs = (a, cur, list) => `<div class="seg" role="tablist">${list.map(([v, l]) => `<button role="tab" data-a="${a}" data-v="${v}" aria-selected="${v === cur}">${l}</button>`).join('')}</div>`;
 export const subs = (a, cur, list) => `<div class="subt" role="tablist">${list.map(([v, l]) => `<button role="tab" data-a="${a}" data-v="${v}" aria-selected="${v === cur}">${l}</button>`).join('')}</div>`;
@@ -51,7 +51,7 @@ export function refresh() { drawMain(); U.stack.forEach(p => p.keep ? p.onData?.
 
 const V = {
   trans() {
-    const s = set(), r = range(ui.ym), subL = [['daily', 'Daily'], ['cal', 'Calendar'], ['month', 'Monthly'], ['sum', 'Summary'], ['memo', 'Notes']], yr = ui.ym.slice(0, 4);
+    const s = set(), r = range(ui.ym), subL = [['daily', 'Daily'], ['cal', 'Calendar'], ['month', 'Monthly'], ['sum', 'Summary'], ['memo', 'Description']], yr = ui.ym.slice(0, 4);
     const yearly = ui.sub === 'month', txs = yearly ? C.inRange(S, range(yr + '-01').from, range(yr + '-12').to) : C.inRange(S, r.from, r.to), t = C.totals(S, txs);
     const carry = s.carry && !yearly ? C.carryBefore(S, r.from) : 0, show = { ...t, net: t.net + carry };
     const carryRow = carry ? `<div class="row"><span class="grow mut">Carried over from earlier months</span>${M(carry)}</div>` : '';
@@ -61,11 +61,11 @@ const V = {
     if (yearly) body = months(yr);
     if (ui.sub === 'sum') body = summary(r, txs, t) ;
     if (ui.sub === 'memo') { const ms = C.live(S, 'memo').filter(m => m.pin || (m.date >= r.from && m.date <= r.to)).sort((a, b) => (b.pin || 0) - (a.pin || 0) || (a.date < b.date ? 1 : -1)); body = ms.length ? ms.map(m => `<button class="row" data-a="memo" data-v="${m.id}"><span class="dot" style="background:${esc(m.color || 'var(--t3)')}"></span><span class="grow"><span class="el" style="display:block">${esc(m.title || 'Untitled')}</span><span class="sm mut el" style="display:block">${dm(m.date)} · ${esc(m.body)}</span></span>${m.pin ? ico('pin') : ''}</button>`).join('') : U.empty('No notes this month', 'edit'); }
-    return `<header><div class="bar">${ib('search', 'search', 'Search')}<h1>Entries</h1><span class="sp"></span>${ib('star', 'bookmarks', 'Bookmarks')}${ib('filter', 'filter', 'Filter')}</div>${monNav(yearly ? yr : ymLabel(ui.ym))}${subs('sub', ui.sub, subL)}</header>${ui.sub === 'memo' ? '' : totBar(show)}${ui.sub === 'cal' ? `<div class="calh">${[...Array(7)].map((_, i) => { const d = (i + s.weekStart) % 7; return `<span class="${d === 0 ? 'ex' : d === 6 ? 'in' : ''}">${WD[d]}</span>`; }).join('')}</div>` : ''}<div class="${cls}" ${ui.sub === 'cal' ? 'style="display:flex;flex-direction:column"' : ''}>${body}</div>${ui.sel ? selBar() : `<button class="fab" data-a="${ui.sub === 'memo' ? 'memo' : 'add'}" aria-label="${ui.sub === 'memo' ? 'Add note' : 'Add entry'}">${ico('plus')}</button>`}`;
+    return `<header><div class="bar">${ib('search', 'search', 'Search')}<h1>Trans.</h1><span class="sp"></span>${ib('star', 'bookmarks', 'Bookmarks')}${ib('filter', 'filter', 'Filter')}</div>${monNav(yearly ? yr : ymLabel(ui.ym))}${subs('sub', ui.sub, subL)}</header>${ui.sub === 'memo' ? '' : totBar(show)}${ui.sub === 'cal' ? `<div class="calh">${[...Array(7)].map((_, i) => { const d = (i + s.weekStart) % 7; return `<span class="${d === 0 ? 'ex' : d === 6 ? 'in' : ''}">${WD[d]}</span>`; }).join('')}</div>` : ''}<div class="${cls}" ${ui.sub === 'cal' ? 'style="display:flex;flex-direction:column"' : ''}>${body}</div>${ui.sel ? selBar() : `<button class="fab" data-a="${ui.sub === 'memo' ? 'memo' : 'add'}" aria-label="${ui.sub === 'memo' ? 'Add note' : 'Add entry'}">${ico('plus')}</button>`}`;
   },
   stats() {
     const per = periodOf(), PL = { W: 'Weekly', M: 'Monthly', Y: 'Yearly', P: 'Period', T: 'Trend' }, txs = C.inRange(S, per.from, per.to), t = C.totals(S, txs);
-    const head = `<header><div class="bar" style="padding:0 16px">${segs('st', ui.st, [['stats', 'Stats'], ['budget', 'Budget'], ['note', 'Note']])}<button class="sq" data-a="per" aria-label="Period: ${PL[ui.per]}">${ui.per}${ico('down')}</button></div>${ui.per === 'P' ? `<div class="mon"><button class="lab grow" style="text-align:center" data-a="perDates">${esc(per.label)}</button></div>` : monNav(per.label, 'stMon')}${ui.st === 'budget' || ui.per === 'T' ? '' : `<div class="subt"><button data-a="stK" data-v="in" aria-selected="${ui.k === 'in'}">Income ${esc(money(t.in))}</button><button data-a="stK" data-v="ex" aria-selected="${ui.k === 'ex'}">Expenses ${esc(money(t.ex))}</button></div>`}</header>`;
+    const head = `<header><div class="bar" style="padding:0 16px">${segs('st', ui.st, [['stats', 'Stats'], ['budget', 'Budget'], ['note', 'Note']])}<button class="sq" data-a="per" aria-label="Period: ${PL[ui.per]}">${ui.per}${ico('down')}</button></div>${ui.per === 'P' ? `<div class="mon"><button class="lab grow" style="text-align:center" data-a="perDates">${esc(per.label)}</button></div>` : monNav(per.label, 'stMon')}${ui.st === 'budget' || ui.per === 'T' ? '' : `<div class="subt"><button data-a="stK" data-v="in" aria-selected="${ui.k === 'in'}">Income ${esc(money(t.in))}</button><button data-a="stK" data-v="ex" aria-selected="${ui.k === 'ex'}">Exp. ${esc(money(t.ex))}</button></div>`}</header>`;
     if (ui.st === 'budget') return head + `<div class="scr">${budget(per)}</div>`;
     if (ui.st === 'note') {
       const m = new Map(); txs.forEach(x => C.flows(S, x).filter(f => f.k === ui.k).forEach(f => { const n = x.note || 'No note', o = m.get(n) || { n, c: 0, a: 0 }; o.c++; o.a += f.a; m.set(n, o); }));
@@ -194,7 +194,7 @@ $('#main').addEventListener('touchend', e => { if (sx == null || ui.sel) return;
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 addEventListener('keydown', e => { if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !U.stack.length && !U.isOver() && $('#lock').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); U.acts.add(); } });
 
-export function theme() { const t = set().theme, l = t === 'light' || (t === 'auto' && matchMedia('(prefers-color-scheme:light)').matches), r = document.documentElement; r.dataset.theme = l ? 'light' : 'dark'; r.style.setProperty('--in', set().colors === 'in' ? 'var(--red)' : 'var(--blue)'); r.style.setProperty('--ex', set().colors === 'in' ? 'var(--blue)' : 'var(--red)'); $('meta[name=theme-color]').content = l ? '#ffffff' : '#26272d'; }
+export function theme() { const t = set().theme, l = t === 'light' || (t === 'auto' && matchMedia('(prefers-color-scheme:light)').matches), r = document.documentElement; r.dataset.theme = l ? 'light' : 'dark'; r.style.setProperty('--in', set().colors === 'in' ? 'var(--red)' : 'var(--blue)'); r.style.setProperty('--ex', set().colors === 'in' ? 'var(--blue)' : 'var(--red)'); $('meta[name=theme-color]').content = l ? '#ffffff' : '#26282e'; }
 matchMedia('(prefers-color-scheme:light)').addEventListener('change', theme);
 
 /* ---------- start ---------- */
