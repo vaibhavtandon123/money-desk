@@ -7,7 +7,7 @@ import { lockStart } from './lock.js';
 import { gate } from './auth.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -224,7 +224,7 @@ matchMedia('(prefers-color-scheme:light)').addEventListener('change', theme);
 
 /* ---------- start ---------- */
 let asked = false; // when the server says this device is logged out, ask once, and never in the middle of an entry
-async function askLogin() { if (asked || !St.user()?.out || U.stack.length || U.isOver() || !$('#lock').hidden) return; asked = true; await gate('out', { email: St.user().email }); if (!St.user()?.out) location.reload(); }
+async function askLogin() { if (asked || !St.user()?.out || U.stack.length || U.isOver() || !$('#lock').hidden) return; asked = true; await gate('out', { email: St.user().email, login: St.user().email }); if (!St.user()?.out) location.reload(); }
 async function start() {
   history.replaceState({ n: 0 }, '', location.pathname + location.search); theme();
   if (!St.user()) await gate();

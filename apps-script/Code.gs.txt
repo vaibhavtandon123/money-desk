@@ -6,11 +6,11 @@
  *                      4. Receipts        photos, by year and month
  * First time: choose "setup" in the function list, press Run, then Allow.
  * After that this project keeps itself up to date from GitHub. */
-var APP_VERSION = '1.1.0';
+var APP_VERSION = '1.2.0';
 var AUTO_SRC = 'https://raw.githubusercontent.com/vaibhavtandon123/money-desk/main/apps-script/Code.gs.txt';
 var TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set', 'bill'];
 var HEAD = ['id', 'type', 'updated', 'deleted', 'seq', 'json'];
-var UCOL = ['id', 'email', 'name', 'role', 'status', 'created', 'lastUsed', 'entries', 'salt', 'hash', 'must', 'epoch', 'folder', 'sheet', 'readable', 'bkAt', 'bkDay', 'bkSeq', 'bkErr', 'deletedAt'];
+var UCOL = ['id', 'email', 'name', 'role', 'status', 'created', 'lastUsed', 'entries', 'salt', 'hash', 'must', 'epoch', 'folder', 'sheet', 'readable', 'bkAt', 'bkDay', 'bkSeq', 'bkErr', 'deletedAt', 'username', 'ks'];
 var SCOL = ['token', 'uid', 'epoch', 'created', 'device'];
 var LCOL = ['when', 'what', 'who', 'by'];
 var SUB = { live: '1. Live Data', read: '2. Readable Data', back: '3. Full Backups', pics: '4. Receipts' };
@@ -27,7 +27,7 @@ function str_(s, n) { return String(s == null ? '' : s).replace(/[\u0000-\u001f<
 /* ---------- small tables (every cell is plain text) ---------- */
 function prep_(sh, head) { sh.getRange(1, 1, sh.getMaxRows(), head.length).setNumberFormat('@'); sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold'); sh.setFrozenRows(1); return sh; }
 var _adm = null;
-function adm_(name) { if (!_adm) { var id = props_().getProperty('ADMIN_SHEET'); if (!id) throw err_('Money Desk is not set up yet.', 'SETUP'); _adm = SpreadsheetApp.openById(id); } return _adm.getSheetByName(name); }
+function adm_(name) { if (!_adm) { var id = props_().getProperty('ADMIN_SHEET'); if (!id) throw err_('Money Desk is not set up yet.', 'SETUP'); _adm = SpreadsheetApp.openById(id); if (props_().getProperty('UCOLS') !== String(UCOL.length)) { prep_(_adm.getSheetByName('Users'), UCOL); props_().setProperty('UCOLS', String(UCOL.length)); } } return _adm.getSheetByName(name); }
 function rows_(sh, cols) { var n = sh.getLastRow() - 1; if (n < 1) return []; return sh.getRange(2, 1, n, cols.length).getValues().map(function (v, i) { var o = { _row: i + 2 }; cols.forEach(function (c, j) { o[c] = String(v[j]); }); return o; }); }
 function add_(sh, cols, o) { var r = sh.getLastRow() + 1; if (sh.getMaxRows() < r) sh.insertRowsAfter(sh.getMaxRows(), 100); sh.getRange(r, 1, 1, cols.length).setNumberFormat('@').setValues([cols.map(function (c) { return o[c] == null ? '' : String(o[c]); })]); }
 function users_() { return rows_(adm_('Users'), UCOL); }
@@ -55,11 +55,11 @@ function triggers_() {
   ScriptApp.newTrigger('nightly').timeBased().atHour(0).nearMinute(0).everyDays(1).inTimezone(TZ).create();
   ScriptApp.newTrigger('autoUpdate').timeBased().everyMinutes(10).create();
 }
-function newUser_(email, name, pw, role) {
+function newUser_(email, name, pw, role, username, ks) {
   var id = 'u' + Utilities.getUuid().replace(/-/g, '').slice(0, 14), salt = Utilities.getUuid(), f = child_(root_(), name.replace(/[\\\/:*?"|]/g, ' ') + ' (' + email + ')'), live = child_(f, SUB.live);
   child_(f, SUB.read); child_(f, SUB.back); child_(f, SUB.pics);
   var ss = SpreadsheetApp.create('Money Desk data'); DriveApp.getFileById(ss.getId()).moveTo(live); ss.getSheets()[0].setName('Data'); prep_(ss.getSheetByName('Data'), HEAD); prep_(ss.insertSheet('Photos'), ['id', 'file']);
-  add_(adm_('Users'), UCOL, { id: id, email: email, name: name, role: role || 'user', status: 'active', created: new Date().toISOString(), entries: 0, salt: salt, hash: pw ? hash_(pw, salt) : '', epoch: 1, folder: f.getId(), sheet: ss.getId() });
+  add_(adm_('Users'), UCOL, { id: id, email: email, name: name, role: role || 'user', status: 'active', created: new Date().toISOString(), entries: 0, salt: salt, hash: pw ? hash_(pw, salt) : '', epoch: 1, folder: f.getId(), sheet: ss.getId(), username: username || '', ks: ks || '' });
   props_().setProperty('Q:' + id, '0'); return userBy_('id', id);
 }
 
@@ -70,6 +70,18 @@ function sha_(s) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm
 function hash_(pw, salt) { var h = salt + pw; for (var i = 0; i < 20; i++) h = sha_(salt + h); return h; }
 function pw_(p) { if (!/^[0-9a-f]{64}$/.test(String(p))) throw err_('Enter a password.'); return p; }
 function mail_(e) { e = String(e || '').trim().toLowerCase(); if (e.length > 100 || !/^[^\s@<>"'(),;:\\]+@[^\s@<>"'(),;:\\]+\.[a-z]{2,}$/.test(e)) throw err_('Check the email address.'); return e; }
+function ks_(s) { if (!/^[0-9a-f]{32}$/.test(String(s))) throw err_('Update the app and try again.'); return s; }
+function uname_(s) {
+  s = String(s || '').trim().toLowerCase(); if (s.length < 3 || s.length > 20) throw err_('Use 3 to 20 characters for the username.'); if (!/^[a-z0-9._]+$/.test(s)) throw err_('Use only letters, numbers, dots and underscores in the username.');
+  if (!/[a-z]/.test(s) || /^[._]|[._]$|[._]{2}/.test(s)) throw err_('Start and end the username with a letter or number, and use at least one letter.'); return s;
+}
+function unameFree_(s, me) { if ((/^(admin|administrator|support|help|moneydesk|money.desk)$/.test(s) && !(me && me.role === 'admin')) || users_().some(function (u) { return u.username === s && !(me && me.id === u.id); })) throw err_('This username is taken.', 'TAKEN'); return s; }
+// What someone typed to log in: an email address or a username
+function login_(s) { s = String(s || '').trim().toLowerCase(); if (!s) throw err_('Enter your email or username.'); if (s.indexOf('@') >= 0) return mail_(s); if (!/^[a-z0-9._]{1,20}$/.test(s)) throw err_('Check the email or username.'); return s; }
+function find_(l) { return userBy_(l.indexOf('@') >= 0 ? 'email' : 'username', l); }
+function secret_() { var p = props_(), s = p.getProperty('SECRET'); if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); p.setProperty('SECRET', s); } return s; }
+function setPw_(u, a) { var c = endAll_(u); c.salt = Utilities.getUuid(); c.hash = hash_(pw_(a.pw), c.salt); c.ks = ks_(a.ks); c.must = ''; return c; }
+function setUname_(u, s, by) { s = unameFree_(uname_(s), u); if (s === u.username) return u; log_('Username set to ' + s, u.email, by); return uSet_(u.id, { username: s }); }
 function tries_(key, max, secs, msg) { var c = cache_(), n = Number(c.get(key) || 0); if (n >= max) throw err_(msg, 'WAIT'); c.put(key, String(n + 1), secs); }
 function code_(kind, email, name, data) {
   tries_('W:' + email, 1, 50, 'A code was just sent. Wait a minute before asking again.'); tries_('D:' + email, 6, 21600, 'Too many codes were asked for. Try again in a few hours.'); tries_('DAY:' + day_(), 60, 21600, 'Too many codes were sent today. Try again later.');
@@ -94,36 +106,41 @@ function who_(token) {
   u._th = th; return u;
 }
 function endAll_(u) { return { epoch: Number(u.epoch || 1) + 1 }; }
-function pub_(u) { return { id: u.id, email: u.email, name: u.name, admin: u.role === 'admin', must: u.must === '1', bkAt: Number(u.bkAt) || 0, bkErr: u.bkErr, created: u.created }; }
+function pub_(u) { return { id: u.id, email: u.email, name: u.name, username: u.username || '', admin: u.role === 'admin', must: u.must === '1', bkAt: Number(u.bkAt) || 0, bkErr: u.bkErr, created: u.created }; }
 function openNow_() { return props_().getProperty('OPEN') !== '0'; }
 function cap_() { return Number(props_().getProperty('CAP') || 50); }
 
 var OPEN_FN = {
   status: function () { return { open: openNow_(), v: APP_VERSION, ready: !!props_().getProperty('ADMIN_SHEET') }; },
   signup: function (a) {
-    var e = mail_(a.email), n = str_(a.name, 60), us = users_(); if (!n) throw err_('Enter your name.'); pw_(a.pw);
+    var e = mail_(a.email), n = str_(a.name, 60), us = users_(); if (!n) throw err_('Enter your name.'); pw_(a.pw); ks_(a.ks);
     if (us.some(function (u) { return u.email === e; })) throw err_('This email already has an account. Log in, or use Forgot password.');
     if (!openNow_()) throw err_('New accounts are closed right now. Contact the admin.'); if (us.length >= cap_()) throw err_('Money Desk is full right now. Contact the admin.');
-    code_('new', e, n, { name: n, pw: a.pw }); return { ok: 1 };
+    var un = unameFree_(uname_(a.username)); code_('new', e, n, { name: n, pw: a.pw, un: un, ks: a.ks }); return { ok: 1 };
   },
   verify: function (a) {
     var e = mail_(a.email), d = useCode_('new', e, a.code); if (userBy_('email', e)) throw err_('This email already has an account. Log in.'); if (!openNow_() || users_().length >= cap_()) throw err_('New accounts are closed right now.');
-    var u = newUser_(e, d.name, d.pw); log_('Account made', e, e); return open_(u, a.dev);
+    var un = d.un; try { unameFree_(un); } catch (x) { un = ''; } // taken in the last few minutes: the app asks for another one
+    var u = newUser_(e, d.name, d.pw, '', un, d.ks); log_('Account made', e, e); return open_(u, a.dev);
   },
+  userFree: function (a) { unameFree_(uname_(a.username)); return { ok: 1 }; },
+  // Each account has its own salt for scrambling the password. An unknown login gets a steady made-up one, so it looks the same.
+  salt: function (a) { var l = login_(a.login), u = find_(l); return { ks: (u && u.ks) || sha_(secret_() + l).slice(0, 32) }; },
   login: function (a) {
-    var e = mail_(a.email), k = 'F:' + e, u = userBy_('email', e); if (Number(cache_().get(k) || 0) >= 6) throw err_('Too many wrong tries. Wait 15 minutes, or use Forgot password.', 'WAIT');
+    var l = login_(a.login), u = find_(l), k = 'F:' + (u ? u.id : l); if (Number(cache_().get(k) || 0) >= 6) throw err_('Too many wrong tries. Wait 15 minutes, or use Forgot password.', 'WAIT');
     if (u && !u.hash) throw err_('Choose Forgot password to set your password first.', 'FIRST');
-    if (!u || u.hash !== hash_(pw_(a.pw), u.salt)) { cache_().put(k, String(Number(cache_().get(k) || 0) + 1), 900); throw err_('The email or password is not correct.'); }
+    if (!u || u.hash !== hash_(pw_(a.pw), u.salt)) { cache_().put(k, String(Number(cache_().get(k) || 0) + 1), 900); throw err_('The email, username or password is not correct.'); }
     if (u.status === 'blocked') throw err_('This account is blocked. Contact the admin.'); if (u.status === 'deleted') throw err_('This account was deleted. Contact the admin within 30 days to bring it back.');
     cache_().remove(k); return open_(u, a.dev);
   },
-  forgot: function (a) { var e = mail_(a.email), u = userBy_('email', e); if (u && u.status === 'active') code_('pw', e, u.name); else tries_('W:' + e, 1, 50, 'A code was just sent. Wait a minute before asking again.'); return { ok: 1 }; },
-  reset: function (a) { var e = mail_(a.email); pw_(a.pw); useCode_('pw', e, a.code); var u = userBy_('email', e); if (!u || u.status !== 'active') throw err_('This account cannot be used.'); var c = endAll_(u); c.salt = Utilities.getUuid(); c.hash = hash_(a.pw, c.salt); c.must = ''; u = uSet_(u.id, c); cache_().remove('F:' + e); log_('Password reset by email', e, e); return open_(u, a.dev); }
+  forgot: function (a) { var e = login_(a.login), u = find_(e); if (u && u.status === 'active') code_('pw', u.email, u.name); else tries_('W:' + e, 1, 50, 'A code was just sent. Wait a minute before asking again.'); return { ok: 1 }; },
+  reset: function (a) { var l = login_(a.login), u = find_(l), e = u ? u.email : l; pw_(a.pw); ks_(a.ks); useCode_('pw', e, a.code); if (!u || u.status !== 'active') throw err_('This account cannot be used.'); u = uSet_(u.id, setPw_(u, a)); cache_().remove('F:' + u.id); log_('Password reset by email', e, e); return open_(u, a.dev); }
 };
 var USER_FN = {
   sync: function (a, u) { var r = sync_(a, u); r.me = pub_(u); return r; },
   photoPut: photoPut_, photoGet: photoGet_,
-  changePw: function (a, u) { tries_('P:' + u.id, 8, 900, 'Too many tries. Wait 15 minutes.'); if (u.hash !== hash_(pw_(a.old), u.salt)) throw err_('The current password is not correct.'); var c = endAll_(u); c.salt = Utilities.getUuid(); c.hash = hash_(pw_(a.pw), c.salt); c.must = ''; log_('Password changed', u.email, u.email); return open_(uSet_(u.id, c), a.dev); },
+  changePw: function (a, u) { tries_('P:' + u.id, 8, 900, 'Too many tries. Wait 15 minutes.'); if (u.hash !== hash_(pw_(a.old), u.salt)) throw err_('The current password is not correct.'); var c = setPw_(u, a); log_('Password changed', u.email, u.email); return open_(uSet_(u.id, c), a.dev); },
+  setUser: function (a, u) { tries_('N:' + u.id, 20, 900, 'Too many tries. Wait 15 minutes.'); return pub_(setUname_(u, a.username, u.email)); },
   rename: function (a, u) { var n = str_(a.name, 60); if (!n) throw err_('Enter your name.'); return pub_(uSet_(u.id, { name: n })); },
   logout: function (a, u) { var sh = adm_('Sessions'); rows_(sh, SCOL).filter(function (s) { return s.token === u._th; }).forEach(function (s) { sh.deleteRow(s._row); }); cache_().remove('S:' + u._th); return { ok: 1 }; },
   logoutAll: function (a, u) { uSet_(u.id, endAll_(u)); log_('Logged out everywhere', u.email, u.email); return { ok: 1 }; },
@@ -133,10 +150,11 @@ var USER_FN = {
   delMe: function (a, u) { if (u.role === 'admin') throw err_('The admin account cannot be deleted.'); if (u.hash !== hash_(pw_(a.pw), u.salt)) throw err_('The password is not correct.'); del_(u, u.email); return { ok: 1 }; }
 };
 var ADMIN_FN = {
-  aList: function () { return { open: openNow_(), cap: cap_(), v: APP_VERSION, folder: root_().getUrl(), users: users_().map(function (u) { return { id: u.id, email: u.email, name: u.name, admin: u.role === 'admin', status: u.status, created: u.created, lastUsed: u.lastUsed, entries: Number(u.entries) || 0, bkAt: Number(u.bkAt) || 0, bkErr: u.bkErr, deletedAt: Number(u.deletedAt) || 0, first: !u.hash }; }), log: rows_(adm_('History'), LCOL).slice(-100).reverse().map(function (l) { return { when: l.when, what: l.what, who: l.who, by: l.by }; }) }; },
+  aList: function () { return { open: openNow_(), cap: cap_(), v: APP_VERSION, folder: root_().getUrl(), users: users_().map(function (u) { return { id: u.id, email: u.email, name: u.name, username: u.username || '', admin: u.role === 'admin', status: u.status, created: u.created, lastUsed: u.lastUsed, entries: Number(u.entries) || 0, bkAt: Number(u.bkAt) || 0, bkErr: u.bkErr, deletedAt: Number(u.deletedAt) || 0, first: !u.hash }; }), log: rows_(adm_('History'), LCOL).slice(-100).reverse().map(function (l) { return { when: l.when, what: l.what, who: l.who, by: l.by }; }) }; },
   aSet: function (a, me) { if ('open' in a) { props_().setProperty('OPEN', a.open ? '1' : '0'); log_(a.open ? 'New accounts opened' : 'New accounts closed', '', me.email); } if ('cap' in a) { var n = Math.round(Number(a.cap)); if (!(n >= 1 && n <= 500)) throw err_('Enter a number from 1 to 500.'); props_().setProperty('CAP', String(n)); log_('Account limit set to ' + n, '', me.email); } return { ok: 1 }; },
   aCode: function (a, me) { var u = target_(a.id); if (u.status !== 'active') throw err_('This account is not active.'); code_('pw', u.email, u.name); log_('Reset code sent', u.email, me.email); return { ok: 1 }; },
-  aTemp: function (a, me) { var u = target_(a.id), c = endAll_(u); c.salt = Utilities.getUuid(); c.hash = hash_(pw_(a.pw), c.salt); c.must = '1'; uSet_(u.id, c); cache_().remove('F:' + u.email); log_('Temporary password set', u.email, me.email); return { ok: 1 }; },
+  aTemp: function (a, me) { var u = target_(a.id), c = setPw_(u, a); c.must = '1'; uSet_(u.id, c); cache_().remove('F:' + u.id); log_('Temporary password set', u.email, me.email); return { ok: 1 }; },
+  aUser: function (a, me) { var u = setUname_(target_(a.id), a.username, me.email); return { username: u.username }; },
   aBlock: function (a, me) { var u = target_(a.id); if (u.status === 'deleted') throw err_('This account is deleted.'); uSet_(u.id, a.on ? { status: 'blocked' } : { status: 'active' }); log_(a.on ? 'Blocked' : 'Unblocked', u.email, me.email); return { ok: 1 }; },
   aOut: function (a, me) { var u = target_(a.id); uSet_(u.id, endAll_(u)); log_('Logged out everywhere', u.email, me.email); return { ok: 1 }; },
   aDel: function (a, me) { del_(target_(a.id), me.email); return { ok: 1 }; },
@@ -148,7 +166,7 @@ function del_(u, by) { if (u.role === 'admin') throw err_('The admin account can
 
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return json_({ ok: true, info: 'Money Desk backend ' + APP_VERSION }); }
-var NOLOCK = { status: 1, photoGet: 1, aList: 1, backups: 1 };
+var NOLOCK = { status: 1, userFree: 1, salt: 1, photoGet: 1, aList: 1, backups: 1 };
 function doPost(e) {
   var lock = null; _adm = null;
   try {

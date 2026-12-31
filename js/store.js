@@ -67,18 +67,21 @@ export const sync = { state: 'off', msg: '', at: dev.get('syncAt') };
 export const syncOn = () => !!user()?.token;
 let timer, busy = false, again = false;
 export function syncSoon(ms = 1500) { if (!syncOn() || user().out) return; clearTimeout(timer); timer = setTimeout(syncNow, ms); }
-export async function api(fn, arg = {}) {
+export async function api(fn, arg = {}, token = user()?.token) {
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 60000);
   try {
-    const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn, arg, token: user()?.token }), signal: ac.signal });
+    const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn, arg, token }), signal: ac.signal });
     const j = await r.json(); if (j.e) { if ((j.c === 'AUTH' || (j.c === 'MUST' && fn === 'sync')) && syncOn()) { setUser({ ...user(), out: 1 }); emit('out'); } throw Object.assign(new Error(j.e), { code: j.c || 'ERR' }); } return j.r;
   } catch (e) { if (e.code && typeof e.code === 'string') throw e; throw new Error(navigator.onLine === false ? 'You are offline. Changes are saved on this device.' : e.name === 'AbortError' ? 'The server took too long to answer.' : 'The server could not be reached. Try again.'); }
   finally { clearTimeout(t); }
 }
 // The password is scrambled here, so it never leaves this device as typed
-export async function scramble(email, pw) {
+// ks is a random salt kept with the account, so changing the email or username never breaks the password
+export const newSalt = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+export const saltOf = async login => (await api('salt', { login })).ks;
+export async function scramble(ks, pw) {
   const e = new TextEncoder(), k = await crypto.subtle.importKey('raw', e.encode(pw), 'PBKDF2', false, ['deriveBits']);
-  return [...new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: e.encode('money-desk:' + email.trim().toLowerCase()), iterations: 210000 }, k, 256))].map(b => b.toString(16).padStart(2, '0')).join('');
+  return [...new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: e.encode('money-desk:' + ks), iterations: 210000 }, k, 256))].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 export const device = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /Mac/.test(u) ? 'Mac' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : 'Other'; };
 export const unsent = () => [...S.recs.values()].filter(r => r.s && r.u > 1).length;

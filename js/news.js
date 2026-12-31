@@ -1,5 +1,6 @@
 // What changed in each version. p = for everyone, a = shown only to the admin. Newest first.
 export const NEWS = [
+  { v: '1.2.0', d: '31 Dec 2026', s: 'Log in with a username', p: ['Choose a username and log in with it, or with your email', 'Change your username any time in Account', 'Forgot password accepts your username too'], a: ['People: see, search and change usernames'] },
   { v: '1.1.0', d: '31 Dec 2026', s: 'Your own account, easier entries, and a real iPad and Mac layout', p: [
     'Make an account and see the same data on iPhone, iPad and Mac',
     'Quick add: type or say one line, such as petrol 500 cash',
