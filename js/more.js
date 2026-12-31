@@ -96,7 +96,7 @@ P.payday = () => {
     return l.length ? `<div class="tot"><div>Left to pay<b class="num ex">${esc(money(sum(left), false))}</b></div><div>Paid<b class="num">${esc(money(sum(l) - sum(left), false))}</b></div><div>Bills<b class="num">${l.length - left.length} of ${l.length}</b></div></div>${left.length ? left.map(item).join('') : `<p class="mut" style="text-align:center;padding:14px">Everything is paid for ${ymLabel(ym)}.</p>`}${l.length > left.length ? `<div class="sec">Done</div>${l.filter(x => x.done).map(item).join('')}` : ''}` : U.empty('Add rent, electricity and other fixed bills here. Card bills and repeats show up by themselves.', 'cal');
   }, foot: () => `<div class="btns">${btn(ico('plus') + 'Add bill', 'nb', '', 'o')}</div>`, acts: {
     pm(v) { ym = C.ymAdd(ym, +v); p.draw(); }, async pickMon() { ym = await pickMonth(ym) || ym; p.draw(); }, nb: () => bill(),
-    open(v) { const [k, id] = v.split(':'); k === 'card' ? P.account(id) : k === 'bill' ? bill(id) : P.repeats(); },
+    open(v) { const [k, id] = v.split(':'); k === 'card' ? P.account(id) : k === 'bill' ? bill(id) : C.get(S, id)?.sub ? P.sub(id) : P.repeats(); },
     async tick(v) {
       const [k, id] = v.split(':'), x = get().find(i => i.kind === k && i.id === id); if (!x) return;
       if (k === 'card') { if (x.done) return P.account(id); const c = C.get(S, id); return openEntry({ k: 'tr', to: id, acc: C.get(S, c.bill) ? c.bill : '', a: x.a, note: 'Card bill' }); }

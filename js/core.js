@@ -183,6 +183,13 @@ export function repDates(r, upto) {
   return out;
 }
 export function nextRep(r, after = today()) { return repDates(r, addDays(after, 400)).find(d => d > after) || null; }
+// Subscriptions are repeats marked with sub. off: p paused, c cancelled. Both also set an end date, so nothing more is added
+const PERYEAR = { d1: 365, wd: 261, we: 104, w1: 52, w2: 26, w4: 13, m1: 12, eom: 12, m2: 6, m3: 4, m4: 3, m6: 2, y1: 1 };
+export function subs(S, now = today()) {
+  const list = live(S, 'rep').filter(r => r.sub).map(r => { const next = nextRep(r, now), on = !!next && !r.off; return { ...r, next, on, name: r.tpl.note || catInfo(S, r.tpl.cat).name, year: r.tpl.a * (PERYEAR[r.freq] || 12), soon: on && diffDays(now, next) <= 3 }; })
+    .sort((a, b) => b.on - a.on || (a.next || '').localeCompare(b.next || '') || a.name.localeCompare(b.name));
+  const year = list.reduce((s, r) => s + (r.on ? r.year : 0), 0); return { list, year, month: Math.round(year / 12) };
+}
 // Entries that should exist by now but do not. Ids are fixed per date, so two devices never add the same one twice.
 export function dueEntries(S, now = today()) {
   const out = [], st = settings(S), upto = st.repShow === 'month' ? monthRange(monthOf(now, st.monthStart), st.monthStart).to : now;
@@ -249,7 +256,7 @@ export function payDay(S, ym, now = today()) {
     const t = get(S, `bl_${b.id}_${ym}`); out.push({ kind: 'bill', id: b.id, name: b.name, a: t ? t.a : b.a || 0, due: ymd(y, m, b.day || 1), done: !!t, bill: b });
   }
   const from = ym + '-01', to = ymd(y, m, 31);
-  for (const r of live(S, 'rep')) if (r.tpl.k !== 'in') for (const d of repDates({ ...r, after: '' }, to)) if (d >= from && (d > now || get(S, `rp_${r.id}_${d}`))) out.push({ kind: 'rep', id: r.id, name: r.tpl.note || catInfo(S, r.tpl.cat).name, a: r.tpl.a, due: d, done: d <= now, auto: true });
+  for (const r of live(S, 'rep')) if (r.tpl.k !== 'in' && !(r.sub && kindOf(S, r.tpl.acc) === 'card')) for (const d of repDates({ ...r, after: '' }, to)) if (d >= from && (d > now || get(S, `rp_${r.id}_${d}`))) out.push({ kind: 'rep', id: r.id, sub: !!r.sub, name: r.tpl.note || catInfo(S, r.tpl.cat).name, a: r.tpl.a, due: d, done: d <= now, auto: true });
   return out.sort((a, b) => a.done - b.done || (a.due < b.due ? -1 : 1));
 }
 

@@ -91,3 +91,12 @@ test('EMI for a friend', () => {
   S.tx({ k: 'tr', a: 1000000, acc: 'u', to: 'acc_bank', pay: 'f', date: on }); i = C.emis(S, 'u', on)[0]; assert.deepEqual([i.paidN, i.owed], [1, 133000]);
   S.tx({ k: 'tr', a: 133000, acc: 'u', to: 'acc_bank', date: on }); i = C.emis(S, 'u', on)[0]; assert.deepEqual([i.paidN, i.owed], [2, 0], 'an unmarked payment counts too');
 });
+
+test('subscriptions', () => {
+  const S = mk(), r = (id, d) => C.put(S, { id, t: 'rep', u: 2, d: { sub: 1, ...d } }), tpl = (note, a, acc = 'acc_card') => ({ k: 'ex', a, acc, cat: 'cat_ex4', note });
+  r('c', { freq: 'm1', start: '2027-01-18', tpl: tpl('Claude', 199900) }); r('w', { freq: 'm1', start: '2027-01-03', tpl: tpl('Wi-Fi', 94282, 'acc_bank') }); r('a', { freq: 'y1', start: '2027-07-15', tpl: tpl('Adobe', 399900) }); r('x', { freq: 'm1', start: '2026-11-02', end: '2027-01-01', off: 'c', tpl: tpl('Music', 29900) }); r('p', { sub: 0, freq: 'm1', start: '2027-01-05', tpl: tpl('Plain', 5) });
+  const s = C.subs(S, '2027-01-01'); assert.deepEqual(s.list.map(x => [x.name, x.next, x.on, x.soon]), [['Wi-Fi', '2027-01-03', true, true], ['Claude', '2027-01-18', true, false], ['Adobe', '2027-07-15', true, false], ['Music', null, false, false]]);
+  assert.equal(s.year, 12 * (199900 + 94282) + 399900); assert.equal(s.month, Math.round(s.year / 12));
+  assert.deepEqual(C.payDay(S, '2027-01', '2027-01-01').map(x => x.name), ['Wi-Fi', 'Plain'], 'card subscriptions come in the card bill');
+  assert.deepEqual(C.dueEntries(S, '2027-01-18').map(e => e.id).sort(), ['rp_c_2027-01-18', 'rp_p_2027-01-05', 'rp_w_2027-01-03', 'rp_x_2026-11-02', 'rp_x_2026-12-02']); assert.equal(C.dueEntries(S, '2027-03-01').some(e => e.id === 'rp_x_2027-01-02'), false);
+});
