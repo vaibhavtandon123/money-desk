@@ -100,3 +100,14 @@ test('subscriptions', () => {
   assert.deepEqual(C.payDay(S, '2027-01', '2027-01-01').map(x => x.name), ['Wi-Fi', 'Plain'], 'card subscriptions come in the card bill');
   assert.deepEqual(C.dueEntries(S, '2027-01-18').map(e => e.id).sort(), ['rp_c_2027-01-18', 'rp_p_2027-01-05', 'rp_w_2027-01-03', 'rp_x_2026-11-02', 'rp_x_2026-12-02']); assert.equal(C.dueEntries(S, '2027-03-01').some(e => e.id === 'rp_x_2027-01-02'), false);
 });
+
+test('collect and card limit', () => {
+  const S = mk(); patch(S, 'acc_card', { settle: 24, limit: 10000000 });
+  C.put(S, { id: 'u', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'U', emi: [{ id: 'f', name: 'Fridge EMI', acc: 'acc_card', a: 1115700, n: 6, done: 2, paid: 2, next: '2027-01-23', amt: { 3: 1128600 } }] } }); S.tx({ k: 'adj', a: 5700, acc: 'u', date: '2027-01-01' });
+  assert.equal(C.toCollect(S, '2027-01-22').length, 0); let l = C.cardLimit(S, 'acc_card', '2027-01-22'); assert.deepEqual([l.held, l.used, l.lv], [1128600 + 3 * 1115700, 1128600 + 3 * 1115700, 'mid']);
+  C.dueEntries(S, '2027-01-23').forEach(e => C.put(S, { id: e.id, t: 'tx', u: 3, d: e.d })); const c = C.toCollect(S, '2027-01-23')[0]; assert.deepEqual([c.a, c.due, c.rest], [1134300, 1128600, 5700]);
+  l = C.cardLimit(S, 'acc_card', '2027-01-23'); assert.deepEqual([l.held, l.used], [3 * 1115700, 1128600 + 3 * 1115700], 'billing an installment does not change what is used');
+  S.tx({ k: 'tr', a: 1134300, acc: 'u', to: 'acc_bank', pay: 'f', payA: 1128600, date: '2027-01-24' }); assert.equal(C.toCollect(S, '2027-01-24').length, 0); const i = C.emis(S, 'u', '2027-01-24')[0]; assert.deepEqual([i.paidN, i.list[3].left], [3, 1115700]);
+  S.tx({ k: 'tr', a: 9000000, acc: 'acc_bank', to: 'u', date: '2027-01-25' }); assert.equal(C.toCollect(S, '2027-01-25').length, 0, 'a separate loan is not an EMI');
+  S.tx({ k: 'ex', a: 5000000, acc: 'acc_card', date: '2027-01-25' }); assert.equal(C.cardLimit(S, 'acc_card', '2027-01-25').lv, 'hi'); assert.equal(C.cardLimit(S, 'acc_bank'), null);
+});

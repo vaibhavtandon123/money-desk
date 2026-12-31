@@ -5,10 +5,10 @@ import { openEntry, openTxMenu } from './entry.js';
 import { P } from './pages.js';
 import { lockStart } from './lock.js';
 import { gate } from './auth.js';
-import { subStrip } from './subs.js';
+import { subStrip } from './subs.js'; import { collectStrip, collect } from './emi.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -34,6 +34,8 @@ export function dayList(txs, sel) {
   const days = new Map(); txs.forEach(x => days.has(x.date) ? days.get(x.date).push(x) : days.set(x.date, [x]));
   return [...days].map(([d, xs]) => { const t = C.totals(S, xs), w = C.dow(d); return `<div class="day"><button class="dh" data-a="addOn" data-v="${d}" aria-label="Add an entry on ${dLabel(d)}"><span class="d num">${d.slice(8)}</span><span class="pill ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</span><span class="sm mut grow">${d.slice(5, 7)}.${d.slice(0, 4)}</span><span class="a">${M(t.in, 'in')}</span><span class="a">${M(t.ex, 'ex')}</span></button>${xs.map(x => txRow(x, { sel: sel?.has(x.id) })).join('')}</div>`; }).join('');
 }
+const limLine = id => { const l = C.cardLimit(S, id); return l ? `<span class="sm el lt ${l.lv}" style="display:block">${l.left < 0 ? `Over the limit by ${esc(money(-l.left))}` : `${esc(money(l.left))} available`}</span>` : ''; };
+export const limBar = id => { const l = C.cardLimit(S, id); return l ? `<div class="kv" style="border-top:1px solid var(--ln);margin-top:8px;padding-top:12px">${l.left < 0 ? 'Over the limit by' : 'Available limit'}<b class="lt ${l.lv}">${M(Math.abs(l.left))}</b></div><div class="lim ${l.lv}" role="img" aria-label="${Math.round(l.pc)}% of the limit used"><i style="width:${Math.min(100, l.pc)}%"></i></div><div class="kv sm"><span>${esc(money(l.used))} of ${esc(money(l.limit))} used</span><span>${l.pc > 0 && l.pc < 1 ? '<1' : Math.round(l.pc)}%</span></div>${l.held ? `<div class="kv sm" style="padding-top:0"><span>${esc(money(l.held))} of this is EMIs still to come</span></div>` : ''}` : ''; };
 export const totBar = (t, l = ['Income', 'Exp.', 'Total']) => `<div class="tot"><div>${l[0]}<b class="num in">${esc(money(t.in, false))}</b></div><div>${l[1]}<b class="num ex">${esc(money(t.ex, false))}</b></div><div>${l[2]}<b class="num">${esc(money(t.net, false))}</b></div></div>`;
 export const monNav = (label, a = 'mon') => `<div class="mon">${ib('left', a, 'Previous', -1)}<button class="lab" data-a="pickMon">${esc(label)}</button>${ib('right', a, 'Next', 1)}</div>`;
 export const segs = (a, cur, list) => `<div class="seg" role="tablist">${list.map(([v, l]) => `<button role="tab" data-a="${a}" data-v="${v}" aria-selected="${v === cur}">${l}</button>`).join('')}</div>`;
@@ -99,7 +101,7 @@ const V = {
     const w = C.worth(S), b = C.balances(S);
     const body = C.live(S, 'grp').map(g => {
       const as = C.live(S, 'acc').filter(a => a.grp === g.id && !a.hidden); if (!as.length) return '';
-      if (g.kind === 'card') { const ci = as.map(a => C.cardInfo(S, a.id)); return `<div class="sec"><span style="align-self:flex-end">${esc(g.name)}</span><span class="two"><span><span class="sm">Balance payable</span><br>${M(ci.reduce((s, c) => s + c.payable, 0))}</span><span><span class="sm">Outstanding</span><br>${M(ci.reduce((s, c) => s + c.outst, 0))}</span></span></div>${as.map((a, i) => `<button class="row" data-a="acc" data-v="${a.id}"><span class="grow el">${esc(a.name)}</span><span class="two" style="display:flex;gap:16px">${M(ci[i].payable, ci[i].payable ? 'ex' : '')}${M(ci[i].outst)}</span></button>`).join('')}`; }
+      if (g.kind === 'card') { const ci = as.map(a => C.cardInfo(S, a.id)); return `<div class="sec"><span style="align-self:flex-end">${esc(g.name)}</span><span class="two"><span><span class="sm">Balance payable</span><br>${M(ci.reduce((s, c) => s + c.payable, 0))}</span><span><span class="sm">Outstanding</span><br>${M(ci.reduce((s, c) => s + c.outst, 0))}</span></span></div>${as.map((a, i) => `<button class="row" data-a="acc" data-v="${a.id}"><span class="grow" style="min-width:0"><span class="el" style="display:block">${esc(a.name)}</span>${limLine(a.id)}</span><span class="two" style="display:flex;gap:16px">${M(ci[i].payable, ci[i].payable ? 'ex' : '')}${M(ci[i].outst)}</span></button>`).join('')}`; }
       const bal = a => b[C.realAcc(S, a.id)] || 0, own = as.filter(a => !(g.kind === 'debit' && a.link));
       return `<div class="sec"><span>${esc(g.name)}</span>${own.length ? M(own.reduce((s, a) => s + bal(a), 0)) : ''}</div>${as.map(a => `<button class="row" data-a="acc" data-v="${a.id}"><span class="grow"><span class="el" style="display:block">${esc(a.name)}</span>${g.kind === 'debit' && a.link ? `<span class="sm mut">Uses ${esc(accName(a.link))}</span>` : g.kind === 'person' && bal(a) ? `<span class="sm mut">${bal(a) > 0 ? 'Owes you' : 'You owe'}</span>` : ''}</span>${g.kind === 'debit' && a.link ? '' : M(bal(a), bal(a) < 0 ? 'ex' : g.kind === 'person' && bal(a) > 0 ? 'in' : '')}</button>`).join('')}`;
     }).join('');
@@ -116,7 +118,7 @@ const V = {
 };
 function strip() {
   const d = C.today(), t = C.totals(S, C.inRange(S, d, d)).ex, bill = C.live(S, 'acc').filter(a => !a.hidden && C.kindOf(S, a.id) === 'card').map(a => ({ a, c: C.cardInfo(S, a.id) })).filter(x => x.c.payable > 0).sort((p, q) => p.c.due < q.c.due ? -1 : 1)[0];
-  return `<div class="strip"><span>Today<b>${M(t, t ? 'ex' : '')}</b></span>${bill ? `<button data-a="go" data-v="payday"><span class="el">${esc(bill.a.name)}, pay by ${dLabel(bill.c.due).slice(5, -5)}</span><b>${M(bill.c.payable)}</b></button>` : ''}</div>${subStrip()}<button class="qbar" data-a="go" data-v="quick">${ico('bolt')}<span class="el">Quick add: petrol 500 cash</span></button>`;
+  return `<div class="strip"><span>Today<b>${M(t, t ? 'ex' : '')}</b></span>${bill ? `<button data-a="go" data-v="payday"><span class="el">${esc(bill.a.name)}, pay by ${dLabel(bill.c.due).slice(5, -5)}</span><b>${M(bill.c.payable)}</b></button>` : ''}</div>${collectStrip()}${subStrip()}<button class="qbar" data-a="go" data-v="quick">${ico('bolt')}<span class="el">Quick add: petrol 500 cash</span></button>`;
 }
 function calendar(r, txs, s) {
   const by = {}; txs.forEach(x => (by[x.date] ||= []).push(x)); let d = C.weekStartOf(r.from, s.weekStart), out = '';
@@ -189,7 +191,7 @@ Object.assign(U.acts, {
   selOff() { ui.sel = null; drawMain(); },
   async selDel() { const ids = [...ui.sel]; if (!await U.confirm(`Delete ${ids.length} ${ids.length === 1 ? 'entry' : 'entries'}?`)) return; ui.sel = null; await St.remove(...ids); U.toast('Deleted', () => St.write(ids.map(id => ({ id, x: 0 })))); },
   async selCopy() { const f = await U.form('Copy to another date', [{ n: 'd', l: 'Date', t: 'date', v: C.today() }], 'Copy', { check: v => C.validDate(v.d) ? '' : 'Choose a date.' }); if (!f) return; const ids = [...ui.sel]; ui.sel = null; await St.write(ids.map((id, i) => { const { id: _, rep, inst, ...x } = C.get(S, id); return { id: St.uid('t'), t: 'tx', d: { ...x, date: f.d, c: Date.now() + i } }; })); U.toast('Copied'); },
-  go: v => P[v](), acc: v => P.account(v), newAcc: () => P.accForm(), memo: v => P.memo(v), search: () => P.search(), filter: () => P.filter(), bookmarks: () => P.bookmarks(), worth: () => P.worth(),
+  go: v => P[v](), acc: v => P.account(v), collect: v => collect(v), newAcc: () => P.accForm(), memo: v => P.memo(v), search: () => P.search(), filter: () => P.filter(), bookmarks: () => P.bookmarks(), worth: () => P.worth(),
   catStat: v => P.catStat(v, ui.per === 'T' ? 'M' : ui.per, ui.at, ui.k), noteTx(v) { const p = periodOf(), k = ui.k; P.list(v, () => C.inRange(S, p.from, p.to).filter(x => (x.note || 'No note') === v && C.flows(S, x).some(f => f.k === k))); },
   excel: () => { const r = range(ui.ym); P.excel(r.from, r.to, ui.ym); },
 });

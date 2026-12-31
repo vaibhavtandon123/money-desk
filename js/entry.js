@@ -99,7 +99,7 @@ export function openEntry(init = {}, opt = {}) {
   function sugs() { const b = $('#sugs', page.el), q = f.note.trim().toLowerCase(); if (!set().autocomplete || !q) { b.innerHTML = ''; return; } const seen = new Set(), out = []; for (const x of C.live(S, 'tx')) { const n = x.note?.trim(), l = n?.toLowerCase(); if (!n || x.k !== f.k || l === q || seen.has(l) || !l.includes(q)) continue; seen.add(l); out.push(x); if (out.length > 5) break; } b.innerHTML = out.map(x => `<button class="chip" data-a="sug" data-v="${x.id}">${esc(x.note)}</button>`).join(''); }
   function clean() {
     const d = { k: f.k, date: f.date, a: Math.abs(amt() || 0), acc: f.acc, note: f.note.trim(), c: f.c || Date.now() }; const opt1 = { time: f.time, desc: f.desc.trim(), client: f.client }; for (const k in opt1) if (opt1[k]) d[k] = opt1[k];
-    if (f.tags.length) d.tags = f.tags; if (f.photos.length) d.photos = f.photos; if (f.inst) d.inst = f.inst; if (f.pay) d.pay = f.pay; if (f.rep && typeof f.rep === 'string') d.rep = f.rep;
+    if (f.tags.length) d.tags = f.tags; if (f.photos.length) d.photos = f.photos; if (f.inst) d.inst = f.inst; if (f.pay) d.pay = f.pay; if (f.pay && f.payA) d.payA = f.payA; if (f.rep && typeof f.rep === 'string') d.rep = f.rep;
     if (f.k === 'tr') { d.to = f.to; const fee = C.calc(f.feeE); if (fee) d.fee = Math.abs(fee); delete d.client; } else { d.cat = f.cat; if (f.wk !== undefined) d.wk = f.wk; }
     if (f.cur) { d.fc = f.cur; d.fa = Math.abs(C.calc(f.expr) || 0); d.fr = rate(); } return d;
   }

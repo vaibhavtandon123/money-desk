@@ -220,7 +220,7 @@ export function nextStatement(S, acc, now = today()) { const s = get(S, acc)?.se
 export function emis(S, pid, now = today()) {
   const P = get(S, pid); if (!P?.emi?.length) return []; const tx = live(S, 'tx').filter(x => x.pay && x.acc === pid && x.date <= now);
   const out = P.emi.map(e => {
-    let pool = tx.reduce((s, x) => s + (x.pay === e.id ? x.a : 0), 0);
+    let pool = tx.reduce((s, x) => s + (x.pay === e.id ? Math.min(x.payA ?? x.a, x.a) : 0), 0);
     const list = Array.from({ length: e.n }, (_, k) => {
       const i = k + 1, r = S.recs.get(emiTx(pid, e.id, i)), t = r && !r.x ? r.d : null, skip = !!r?.x, date = t?.date || emiDate(e, i), a = t ? t.a : skip ? 0 : e.amt?.[i] ?? e.a, before = i <= (e.paid || 0), got = before ? a : Math.min(pool, a); if (!before) pool -= got;
       return { i, date, a, skip, billed: i <= (e.done || 0) || !!r || date <= now, left: a - got };
@@ -228,13 +228,29 @@ export function emis(S, pid, now = today()) {
     return { e, n: e.n, list };
   });
   // Money that came back without being marked for an EMI pays the oldest installments first
-  const due = out.flatMap(o => o.list).filter(x => x.billed && x.left > 0).sort((a, b) => a.date < b.date ? -1 : 1); let extra = due.reduce((s, x) => s + x.left, 0) - Math.max(0, balances(S)[pid] || 0);
+  const due = out.flatMap(o => o.list).filter(x => x.billed && x.left > 0).sort((a, b) => a.date < b.date ? -1 : 1); let extra = due.reduce((s, x) => s + x.left, 0) - Math.max(0, balances(S, now)[pid] || 0);
   for (const x of due) { if (extra <= 0) break; const c = Math.min(extra, x.left); x.left -= c; extra -= c; }
   for (const o of out) {
     o.list.forEach(x => { x.paid = !x.skip && !x.left; }); const up = o.list.filter(x => !x.billed), b = o.list.filter(x => x.billed), sum = l => l.reduce((s, x) => s + x.left, 0);
     Object.assign(o, { billed: b.length, left: up.length, next: up[0] || null, toCome: sum(up), owed: sum(b), paidN: o.list.filter(x => x.paid).length, end: o.list[o.n - 1].date, done: !up.length && !sum(b) });
   }
   return out;
+}
+// People who have to pay you now, because an installment is on your bill. A small older balance is asked for too, a bigger loan is not
+export function toCollect(S, now = today()) {
+  const out = []; for (const p of live(S, 'acc')) {
+    if (!p.emi?.length || p.hidden) continue; const list = emis(S, p.id, now).filter(i => i.owed > 0); if (!list.length) continue;
+    const due = list.reduce((s, i) => s + i.owed, 0), more = Math.max(0, (balances(S, now)[p.id] || 0) - due), rest = more <= Math.max(...list.map(i => i.e.a)) ? more : 0;
+    out.push({ id: p.id, name: p.name, a: due + rest, due, rest, list });
+  }
+  return out.sort((a, b) => b.a - a.a);
+}
+// How much of a card's limit is used. Banks also hold back the installments that are still to come
+export function cardLimit(S, id, now = today()) {
+  const limit = get(S, id)?.limit; if (!limit) return null; let held = 0;
+  for (const x of live(S, 'tx')) if (x.inst && x.k === 'ex' && x.acc === id && x.date > now) held += x.a;
+  for (const p of live(S, 'acc')) if (p.emi?.length) for (const i of emis(S, p.id, now)) if (i.e.acc === id) held += i.list.reduce((s, x) => s + (x.billed || x.skip ? 0 : x.a), 0);
+  const used = Math.max(0, held - (balances(S, now)[id] || 0)), pc = used / limit * 100; return { limit, used, held, left: limit - used, pc, lv: pc > 80 ? 'hi' : pc > 30 ? 'mid' : '' };
 }
 export function splitInstallments(a, n) { const b = Math.floor(a / n); return Array.from({ length: n }, (_, i) => i ? b : a - b * (n - 1)); }
 
