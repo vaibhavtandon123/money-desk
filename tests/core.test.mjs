@@ -82,3 +82,12 @@ test('pay day', () => {
   C.put(S, { id: 'bl_rent_2027-01', t: 'tx', u: 3, d: { k: 'ex', a: 1250000, acc: 'acc_bank', date: '2027-01-01' } }); S.tx({ k: 'tr', a: 70000, acc: 'acc_bank', to: 'acc_card', date: '2027-01-01' });
   l = C.payDay(S, '2027-01', '2027-01-01'); assert.equal(l.filter(x => x.done).length, 2); assert.equal(l.find(x => x.name === 'Rent').a, 1250000); assert.deepEqual(C.payDay(S, '2027-02', '2027-01-01').map(x => x.name), ['Rent', 'AppleCare+']); assert.equal(C.payDay(S, '2026-12', '2027-01-01').some(x => x.kind === 'bill'), false);
 });
+
+test('EMI for a friend', () => {
+  const S = mk(); patch(S, 'acc_card', { settle: 24 }); assert.equal(C.nextStatement(S, 'acc_card', '2027-01-01'), '2027-01-23'); assert.equal(C.nextStatement(S, 'acc_card', '2027-01-23'), '2027-02-23'); assert.equal(C.nextStatement(S, 'acc_bank', '2027-01-31'), '2027-02-28');
+  C.put(S, { id: 'u', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'U', emi: [{ id: 'f', name: 'Fridge EMI', acc: 'acc_card', a: 1115700, n: 6, done: 2, paid: 1, next: '2027-01-23', amt: { 2: 1133000, 3: 1128600 } }] } });
+  S.tx({ k: 'adj', a: 1133000, acc: 'u', date: '2027-01-01' }); const on = '2027-01-01', due = d => C.dueEntries(S, d).forEach(e => C.put(S, { id: e.id, t: 'tx', u: 3, d: e.d }));
+  due(on); let i = C.emis(S, 'u', on)[0]; assert.deepEqual([i.billed, i.left, i.paidN, i.owed, i.next.date, i.next.a, i.toCome, i.end, i.done], [2, 4, 1, 1133000, '2027-01-23', 1128600, 1128600 + 3 * 1115700, '2027-04-23', false]);
+  S.tx({ k: 'tr', a: 1000000, acc: 'u', to: 'acc_bank', pay: 'f', date: on }); i = C.emis(S, 'u', on)[0]; assert.deepEqual([i.paidN, i.owed], [1, 133000]);
+  S.tx({ k: 'tr', a: 133000, acc: 'u', to: 'acc_bank', date: on }); i = C.emis(S, 'u', on)[0]; assert.deepEqual([i.paidN, i.owed], [2, 0], 'an unmarked payment counts too');
+});

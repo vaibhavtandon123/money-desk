@@ -187,6 +187,9 @@ export function nextRep(r, after = today()) { return repDates(r, addDays(after, 
 export function dueEntries(S, now = today()) {
   const out = [], st = settings(S), upto = st.repShow === 'month' ? monthRange(monthOf(now, st.monthStart), st.monthStart).to : now;
   for (const r of live(S, 'rep')) for (const d of repDates(r, upto)) { const id = `rp_${r.id}_${d}`; if (!S.recs.has(id)) out.push({ id, d: { ...r.tpl, date: d, rep: r.id, c: Date.now() } }); }
+  for (const p of live(S, 'acc')) for (const e of p.emi || []) if (get(S, e.acc)) for (let i = (e.done || 0) + 1; i <= e.n; i++) {
+    const d = emiDate(e, i), id = emiTx(p.id, e.id, i); if (d > now) break; if (!S.recs.has(id)) out.push({ id, d: { k: 'tr', date: d, a: e.amt?.[i] ?? e.a, acc: e.acc, to: p.id, note: `${emiName(e)} ${i} of ${e.n}`, c: Date.now() } });
+  }
   for (const a of live(S, 'acc')) {
     if (!a.auto || !a.bill || !get(S, a.bill) || kindOf(S, a.id) !== 'card') continue;
     let on = a.autoFrom || now;
@@ -197,6 +200,32 @@ export function dueEntries(S, now = today()) {
       if (d >= (a.autoFrom || now) && !S.recs.has(id)) { const amt = cardInfo(S, a.id, d).payable; if (amt > 0) out.push({ id, d: { k: 'tr', date: d, a: amt, acc: a.bill, to: a.id, note: 'Card bill (auto)', c: Date.now() } }); }
       on = ymd(y, m + 1, 1);
     }
+  }
+  return out;
+}
+
+/* ---------- EMIs paid for someone else. They are kept inside the person's own record ---------- */
+export const emiTx = (pid, id, i) => `em_${pid}_${id}_${i}`;
+export const emiName = e => /\bemi\b/i.test(e.name) ? e.name : `${e.name} EMI`;
+const emiDate = (e, i) => e.dates?.[i] || addMonths(e.next, i - (e.done || 0) - 1);
+// The next statement day of a card, which is the day before its cycle starts
+export function nextStatement(S, acc, now = today()) { const s = get(S, acc)?.settle || 1, [y, m] = now.split('-').map(Number), at = k => addDays(ymd(y, m + k, s), -1); return [0, 1, 2].map(at).find(d => d > now); }
+export function emis(S, pid, now = today()) {
+  const P = get(S, pid); if (!P?.emi?.length) return []; const tx = live(S, 'tx').filter(x => x.pay && x.acc === pid && x.date <= now);
+  const out = P.emi.map(e => {
+    let pool = tx.reduce((s, x) => s + (x.pay === e.id ? x.a : 0), 0);
+    const list = Array.from({ length: e.n }, (_, k) => {
+      const i = k + 1, r = S.recs.get(emiTx(pid, e.id, i)), t = r && !r.x ? r.d : null, skip = !!r?.x, date = t?.date || emiDate(e, i), a = t ? t.a : skip ? 0 : e.amt?.[i] ?? e.a, before = i <= (e.paid || 0), got = before ? a : Math.min(pool, a); if (!before) pool -= got;
+      return { i, date, a, skip, billed: i <= (e.done || 0) || !!r || date <= now, left: a - got };
+    });
+    return { e, n: e.n, list };
+  });
+  // Money that came back without being marked for an EMI pays the oldest installments first
+  const due = out.flatMap(o => o.list).filter(x => x.billed && x.left > 0).sort((a, b) => a.date < b.date ? -1 : 1); let extra = due.reduce((s, x) => s + x.left, 0) - Math.max(0, balances(S)[pid] || 0);
+  for (const x of due) { if (extra <= 0) break; const c = Math.min(extra, x.left); x.left -= c; extra -= c; }
+  for (const o of out) {
+    o.list.forEach(x => { x.paid = !x.skip && !x.left; }); const up = o.list.filter(x => !x.billed), b = o.list.filter(x => x.billed), sum = l => l.reduce((s, x) => s + x.left, 0);
+    Object.assign(o, { billed: b.length, left: up.length, next: up[0] || null, toCome: sum(up), owed: sum(b), paidN: o.list.filter(x => x.paid).length, end: o.list[o.n - 1].date, done: !up.length && !sum(b) });
   }
   return out;
 }

@@ -6,7 +6,7 @@
  *                      4. Receipts        photos, by year and month
  * First time: choose "setup" in the function list, press Run, then Allow.
  * After that this project keeps itself up to date from GitHub. */
-var APP_VERSION = '1.2.0';
+var APP_VERSION = '1.3.0';
 var AUTO_SRC = 'https://raw.githubusercontent.com/vaibhavtandon123/money-desk/main/apps-script/Code.gs.txt';
 var TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set', 'bill'];
 var HEAD = ['id', 'type', 'updated', 'deleted', 'seq', 'json'];
@@ -277,7 +277,7 @@ function readable_(u, f, rows) {
   var months = Object.keys(M).sort().reverse(), tabs = [
     ['Entries', ['Date', 'Type', 'Amount', 'Account', 'Category or To', 'Note', 'Client', 'Work', 'Tags', 'Description', 'Fee'], tx.map(function (x) { return [x.date, K[x.k] || '', rs(x.a), safe(nm(x.acc)), safe(x.k === 'tr' ? nm(x.to) : x.k === 'adj' ? '' : ((R[x.cat] || {}).par ? root(x.cat) + ' / ' : '') + (nm(x.cat) || 'No category')), safe(x.note), safe(x.client), work(x) ? 'Work' : '', safe((x.tags || []).map(nm).filter(String).join(', ')), safe(x.desc), x.fee ? rs(x.fee) : '']; })],
     ['Accounts', ['Account', 'Group', 'Balance'], by.acc.filter(function (a) { return kind(a.id) !== 'person' && real(a.id) === a.id; }).map(function (a) { return [safe(a.name), safe(nm(a.grp)), rs(bal[a.id])]; })],
-    ['Lending', ['Person', 'Status', 'Amount', 'Description'], by.acc.filter(function (a) { return kind(a.id) === 'person'; }).map(function (a) { var b = bal[a.id] || 0; return [safe(a.name), b > 0 ? 'Owes you' : b < 0 ? 'You owe' : 'Settled', rs(Math.abs(b)), safe(a.desc)]; })],
+    ['Lending', ['Person', 'Status', 'Amount', 'Description', 'EMI'], by.acc.filter(function (a) { return kind(a.id) === 'person'; }).map(function (a) { var b = bal[a.id] || 0; return [safe(a.name), b > 0 ? 'Owes you' : b < 0 ? 'You owe' : 'Settled', rs(Math.abs(b)), safe(a.desc), safe((a.emi || []).map(function (e) { var n = Number(e.done) || 0, i; for (i = n + 1; i <= e.n; i++) if (R['em_' + a.id + '_' + e.id + '_' + i]) n = i; return e.name + ': ' + n + ' of ' + e.n + ' billed, ' + (e.n - n) + ' left, ' + rs(e.a) + ' each month'; }).join('; '))]; })],
     ['Work & Clients', ['Month', 'Client', 'Income', 'Costs', 'Profit'], Object.keys(W).sort().reverse().map(function (k) { var p = k.split('|'), w = W[k]; return [p[0], safe(p.slice(1).join('|')), rs(w['in']), rs(w.ex), rs(w['in'] - w.ex)]; })],
     ['Budget', ['Month', 'Category', 'Budget', 'Spent', 'Left'], [].concat.apply([], months.slice(0, 12).map(function (m) { return by.bud.map(function (b) { var g = b.by && b.by[m] !== undefined ? b.by[m] : b.a || 0, all = b.cat === 'all', s = all ? M[m].ex : MC[m + '|' + root(b.cat)] || 0; return [m, all ? 'Total' : safe(root(b.cat)), rs(g), rs(s), rs(g - s)]; }).filter(function (r) { return r[2]; }); }))],
     ['Monthly Summary', ['Month', 'Income', 'Expenses', 'Total', 'Biggest expense'], months.map(function (m) { var top = Object.keys(MC).filter(function (k) { return k.indexOf(m + '|') === 0; }).sort(function (x, y) { return MC[y] - MC[x]; })[0]; return [m, rs(M[m]['in']), rs(M[m].ex), rs(M[m]['in'] - M[m].ex), top ? safe(top.slice(8)) + ' (' + rs(MC[top]) + ')' : '']; })]

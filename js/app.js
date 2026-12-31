@@ -7,7 +7,7 @@ import { lockStart } from './lock.js';
 import { gate } from './auth.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
