@@ -1,0 +1,16 @@
+// What changed in each version. p = for everyone, a = shown only to the admin. Newest first.
+export const NEWS = [
+  { v: '1.1.0', d: '31 Dec 2026', s: 'Your own account, easier entries, and a real iPad and Mac layout', p: [
+    'Make an account and see the same data on iPhone, iPad and Mac',
+    'Quick add: type or say one line, such as petrol 500 cash',
+    'The app remembers which category a note belongs to',
+    'Pay Day: every bill of the month in one list, tick them off as you pay',
+    'Balance check: compare with your bank and fix the difference in one tap',
+    'A short setup for your bank, card, cash and lending',
+    'Simple mode keeps extra options out of the way. Turn it off in More',
+    'New layout for iPad and Mac, with keyboard shortcuts',
+    'A readable copy and a full backup every night around 12, and you can restore an older copy',
+    'This What\'s New page'], a: ['People: see every account, reset passwords, block, log out, delete and bring back', 'Open or close new accounts, and set how many are allowed'] },
+  { v: '1.0.1', d: '31 Dec 2026', s: 'Cleaner look on iPhone', p: ['Solid top strip, with no blur', 'The tab bar sits at the bottom of the screen', 'Smaller text, tighter spacing and corrected colors'] },
+  { v: '1.0.0', d: '31 Dec 2026', s: 'First version', p: ['Income, expenses and transfers, with calendar, monthly and summary views', 'Accounts, credit card bills, repeats, installments and budgets', 'Lending, and Work & Clients', 'Stats, search, filters, bookmarks, tags and notes', 'Excel export and import, passcode with Face ID'] },
+];

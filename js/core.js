@@ -1,11 +1,11 @@
 // Money Desk core: dates, money, balances, card cycles, repeats. No screen code here, so it can be tested on its own.
 // All money is kept as whole paise (1 rupee = 100) so totals never drift.
 
-export const TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set'];
+export const TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set', 'bill'];
 export const DEFAULTS = {
   monthStart: 1, weekStart: 0, carry: false, start: 'daily', swipe: 'date', autocomplete: true, timeInput: false,
   showDesc: false, order: 'amount', cardMode: 'time', repShow: 'date', subcat: true, decimals: 2,
-  currency: 'INR', symbol: '₹', symPos: 'front', colors: 'ex', theme: 'dark',
+  currency: 'INR', symbol: '₹', symPos: 'front', colors: 'ex', theme: 'dark', simple: true,
 };
 
 /* ---------- dates (always 'YYYY-MM-DD') ---------- */
@@ -205,6 +205,63 @@ export function splitInstallments(a, n) { const b = Math.floor(a / n); return Ar
 /* ---------- budgets ---------- */
 export function budgetFor(S, cat, ym) { const b = get(S, 'bud_' + cat); return b ? (b.by?.[ym] ?? b.a ?? 0) : 0; }
 export function budgetTotal(S, ym) { const t = budgetFor(S, 'all', ym); return t || live(S, 'cat').filter(c => c.k === 'ex' && !c.par).reduce((s, c) => s + budgetFor(S, c.id, ym), 0); }
+
+/* ---------- pay day: every bill of a month in one list ---------- */
+export function payDay(S, ym, now = today()) {
+  const cur = monthOf(now, 1) === ym, out = [];
+  if (cur) for (const a of live(S, 'acc')) {
+    if (a.hidden || kindOf(S, a.id) !== 'card') continue;
+    const c = cardInfo(S, a.id, now), paid = live(S, 'tx').filter(x => x.k === 'tr' && x.to === a.id && x.date >= c.start && x.date <= now).reduce((s, x) => s + x.a, 0);
+    if (c.payable || paid) out.push({ kind: 'card', id: a.id, name: a.name, a: c.payable || paid, due: c.due, done: !c.payable, auto: !!a.auto });
+  }
+  const [y, m] = ym.split('-').map(Number);
+  for (const b of live(S, 'bill')) {
+    if ((b.from && ym < b.from) || (b.every > 1 && ((y - +b.from.slice(0, 4)) * 12 + m - +b.from.slice(5, 7)) % b.every)) continue;
+    const t = get(S, `bl_${b.id}_${ym}`); out.push({ kind: 'bill', id: b.id, name: b.name, a: t ? t.a : b.a || 0, due: ymd(y, m, b.day || 1), done: !!t, bill: b });
+  }
+  const from = ym + '-01', to = ymd(y, m, 31);
+  for (const r of live(S, 'rep')) if (r.tpl.k !== 'in') for (const d of repDates({ ...r, after: '' }, to)) if (d >= from && (d > now || get(S, `rp_${r.id}_${d}`))) out.push({ kind: 'rep', id: r.id, name: r.tpl.note || catInfo(S, r.tpl.cat).name, a: r.tpl.a, due: d, done: d <= now, auto: true });
+  return out.sort((a, b) => a.done - b.done || (a.due < b.due ? -1 : 1));
+}
+
+/* ---------- learning: which category a note belongs to ---------- */
+const WORDS = {
+  'Food': 'chai tea coffee lunch dinner breakfast nashta khana food swiggy zomato pizza burger snacks restaurant hotel dhaba biryani momos juice cake',
+  'Transport': 'uber ola rapido auto taxi cab metro bus train irctc parking toll fastag rickshaw', 'Car & Fuel': 'petrol diesel fuel cng car service puncture tyre',
+  'Bills & Rent': 'rent kiraya electricity bijli bill wifi internet recharge jio airtel gas cylinder water maintenance', 'Subscriptions': 'netflix spotify adobe icloud applecare gemini youtube prime hotstar claude subscription',
+  'Gear': 'camera lens light godox drone tripod battery ssd harddisk mic gimbal memory', 'Shopping': 'amazon flipkart myntra shopping', 'Household': 'grocery groceries kirana sabzi vegetables milk doodh blinkit zepto instamart bigbasket dmart',
+  'Clothes': 'shirt jeans shoes kapde clothes', 'Health': 'medicine dawai doctor hospital medical gym pharmacy', 'Social Life': 'movie party outing', 'Education': 'course book books class fees', 'Gift': 'gift birthday shaadi wedding',
+  'Client Payment': 'client shoot advance invoice payment', 'Rent Received': 'rent kiraya', 'Salary': 'salary', 'Refund': 'refund cashback', 'Interest': 'interest',
+};
+const words = s => String(s).toLowerCase().split(/[^\p{L}\p{N}&+]+/u).filter(Boolean);
+export function guessCat(S, note, k = 'ex') {
+  const w = words(note); if (!w.length) return ''; const full = w.join(' '); let best = '', score = 0;
+  for (const x of live(S, 'tx')) { // newest first, so the latest choice wins
+    if (x.k !== k || !x.note || !x.cat || !get(S, x.cat)) continue; const n = words(x.note), f = n.join(' '); if (f === full) return x.cat;
+    const hit = w.filter(t => t.length > 2 && n.includes(t)).length / Math.max(w.length, n.length); if (hit > score && hit >= .5) { score = hit; best = x.cat; }
+  }
+  if (best) return best; const cs = live(S, 'cat').filter(c => c.k === k);
+  const named = cs.find(c => words(c.name).some(t => t.length > 2 && w.includes(t))); if (named) return named.id;
+  for (const c of cs) if (WORDS[c.name] && w.some(t => WORDS[c.name].split(' ').includes(t))) return c.id; return '';
+}
+/* ---------- one line entry: "petrol 500 cash", "got 25000 from Epstom", "gave Rahul 2000" ---------- */
+const NUMW = { k: 1e3, hazar: 1e3, hazaar: 1e3, thousand: 1e3, lakh: 1e5, lac: 1e5, l: 1e5, hundred: 100, sau: 100 };
+export function parseQuick(S, text, now = today(), last = {}) {
+  let t = ' ' + String(text).toLowerCase().replace(/₹|\brs\.?(?=\s|\d)|\brupees?\b|\brupaye\b|\/-/g, ' ').replace(/(\d),(?=\d)/g, '$1') + ' ', date = now; const cut = re => { const m = t.match(re); if (m) t = t.replace(re, ' '); return m; };
+  if (cut(/ (day before yesterday|parso|parson) /)) date = addDays(now, -2); else if (cut(/ (yesterday|kal) /)) date = addDays(now, -1); else cut(/ (today|aaj) /);
+  const MN = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' '), dm = cut(new RegExp(` (\\d{1,2})(?:st|nd|rd|th)? (${MN.join('|')})[a-z]* `)); if (dm) { let d = ymd(+now.slice(0, 4), MN.indexOf(dm[2]) + 1, +dm[1]); if (d > now) d = addMonths(d, -12); date = d; }
+  let a = 0; const nums = [...t.matchAll(/ (\d+(?:\.\d+)?) ?(k|hazaa?r|thousand|lakh|lac|l|hundred|sau)?(?= )/g)]; if (nums.length) { const m = nums.reduce((p, q) => +q[1] * (NUMW[q[2]] || 1) > +p[1] * (NUMW[p[2]] || 1) ? q : p); a = Math.round(+m[1] * (NUMW[m[2]] || 1) * 100); t = t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length); }
+  const has = re => re.test(t), w = () => words(t), A = live(S, 'acc').filter(x => !x.hidden), first = kind => A.find(x => kindOf(S, x.id) === kind)?.id || '';
+  const person = A.find(x => kindOf(S, x.id) === 'person' && w().includes(words(x.name)[0])); let acc = '', drop = [];
+  const own = A.filter(x => kindOf(S, x.id) !== 'person').map(x => { const n = words(x.name); return { x, n: n.filter(q => !['bank', 'card', 'credit', 'debit', 'account'].includes(q) && w().includes(q)), all: n.every(q => w().includes(q)) }; }).filter(o => o.n.length || o.all);
+  if (own.length) { const wantCard = has(/ card /), o = own.sort((p, q) => q.n.length - p.n.length || (wantCard ? (kindOf(S, q.x.id) === 'card') - (kindOf(S, p.x.id) === 'card') : 0))[0]; acc = o.x.id; drop = words(o.x.name); }
+  else if (has(/ cash /)) acc = first('cash'); else if (has(/ (credit )?card /)) acc = first('card'); else if (has(/ (upi|gpay|phonepe|paytm|bank) /)) acc = first('bank');
+  const got = has(/ (got|received|recieved|income|credited|mila|mile|aaya|aaye|salary|refund|cashback|returned|wapas|liya|liye) /), k0 = got ? 'in' : 'ex'; const pick = k => acc || (get(S, last[k + 'a']) && last[k + 'a']) || first('bank') || first('cash') || A[0]?.id || '';
+  if (person) { const o = pick('tr'), own2 = kindOf(S, o) === 'person' ? first('bank') || first('cash') : o; return { k: 'tr', a, date, acc: got ? person.id : own2, to: got ? own2 : person.id, note: '', cat: '' }; }
+  const STOP = 'cash card credit debit upi gpay phonepe bank by from for on in to the of se ko ka ki ke me mein got received recieved income credited mila mile aaya aaye paid spent spend diya diye pay with using and rs'.split(' ').concat(drop);
+  const keep = w().filter(q => !STOP.includes(q)), note = keep.join(' ').replace(/^\p{L}/u, c => c.toUpperCase()), from = String(text).match(/\bfrom ([\p{L}][\p{L} ]{1,40})/iu);
+  const cat = guessCat(S, note || '', k0) || (k0 === 'in' && from ? live(S, 'cat').find(c => c.k === 'in' && c.name === 'Client Payment')?.id || '' : ''); return { k: k0, a, date, acc: pick(k0), cat, note };
+}
 
 /* ---------- first run ---------- */
 export function seed() {

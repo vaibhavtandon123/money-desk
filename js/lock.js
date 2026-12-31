@@ -18,7 +18,7 @@ export function pad(title, check, { cancel, bio } = {}) {
     const face = async () => { try { if (await bioAsk()) end(true); } catch {} };
     const press = async k => {
       if (busy) return; if (k === 'x') return end(false); if (k === 'b') return face();
-      if (k === 'f') { L.hidden = true; const y = await U.confirm('Forgot passcode', 'The only way in is to erase Money Desk from this device. If Sync is on, your data comes back when you enter the sync key again. If Sync is off, it is lost.', 'Erase this device'); L.hidden = false; if (y) { await St.wipeDevice(); location.reload(); } return; }
+      if (k === 'f') { L.hidden = true; const y = await U.confirm('Forgot passcode', 'The only way in is to erase Money Desk from this device. If you have an account, your entries come back when you log in again. Without an account they are lost.', 'Erase this device'); L.hidden = false; if (y) { await St.wipeDevice(); location.reload(); } return; }
       const until = dev.get('until', 0); if (Date.now() < until) { msg = `Too many tries. Wait ${Math.ceil((until - Date.now()) / 1000)} seconds.`; pin = ''; return draw(); }
       pin = k === '<' ? pin.slice(0, -1) : (pin + k).slice(0, 4); draw();
       if (pin.length === 4) { busy = true; const r = await check(pin); busy = false; if (r === true) { dev.set('fails', null); return end(true); } const n = dev.get('fails', 0) + 1; if (bio) { dev.set('fails', n); if (n % 5 === 0) dev.set('until', Date.now() + 30000 * n / 5); } msg = typeof r === 'string' ? r : 'Wrong passcode. Try again.'; pin = ''; draw(); $('.dots', L).classList.add('shake'); }

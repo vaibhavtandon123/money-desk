@@ -10,6 +10,8 @@ const I = {
   cin: 'M12 4v11M7.5 10.500L12 15l4.5-4.500M5 20h14', cout: 'M12 15V4M7.5 8.500L12 4l4.5 4.500M5 20h14', target: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8.500a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z', tag: 'M4 5v6l9 9 7-7-9-9H5zM8 8.500h.01', save: 'M12 4v10M8 10.500l4 4 4-4M4 15v5h16v-5', lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.500v2',
   coin: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9 8.500h6M9 11h6M9.5 8.500c4 0 4 5 0 5L13.5 17', bell: 'M6 16.500h12L16.5 14v-3.500a4.5 4.5 0 0 0-9 0V14zM10.5 19.500h3', style: 'M12 4a8 8 0 0 0 0 16zM12 4a8 8 0 0 1 0 16', cloud: 'M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1A4.5 4.5 0 0 1 17 18z', calc: 'M6 3.500h12v17H6zM9 7h6M9 11.500h.01M12 11.500h.01M15 11.500h.01M9 15.500h.01M12 15.500h.01M15 15.500h.01',
   help: 'M9 9a3 3 0 1 1 4.5 2.600c-1 .6-1.5 1.2-1.5 2.400M12 17.500h.01', table: 'M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v14', face: 'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9.500v1M15 9.500v1M9 15c1.8 1.4 4.2 1.4 6 0', bill: 'M6 3.500h12V20l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.300L6 20zM9 8h6M9 12h6', leaf: 'M4 20V9l8-5 8 5v11zM9 20v-6h6v6', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', line: 'M4 17l5-6 4 3 7-8',
+  eye: 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', gift: 'M4 10h16v10H4zM4 10V7h16v3M12 7v13M12 7c-1-3-5-3-5-1 0 1 2 1 5 1zM12 7c1-3 5-3 5-1 0 1-2 1-5 1z', shield: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z', user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.5 20c.5-4 3.5-6 7.5-6s7 2 7.5 6',
+  cal: 'M5 6h14v14H5zM5 10.5h14M9 4v4M15 4v4M9 15l2 2 4-4', scale: 'M12 4v16M8 20h8M5 7h14M5 7l-2.5 6h5zM19 7l-2.5 6h5z',
 };
 export const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${n === 'more' ? '<g stroke-width="3.2">' : ''}<path d="${I[n] || ''}"/>${n === 'more' ? '</g>' : ''}</svg>`;
 export const ib = (n, a, label, v = '') => `<button class="ib" data-a="${a}" data-v="${esc(v)}" aria-label="${esc(label)}" title="${esc(label)}">${ico(n)}</button>`;
@@ -40,12 +42,17 @@ addEventListener('popstate', async e => {
   while (stack.length > n) drop(); onShow.forEach(f => f());
 });
 async function guard(p) { if (!p.guard()) return false; history.pushState({ n: stack.length }, ''); if (await confirm('Discard this entry?', 'What you typed has not been saved.', 'Discard')) { p.leave = true; history.back(); } return true; }
+// Closes every open page. Used on wide screens, where the list stays usable beside an open page
+export async function clear() {
+  if (!stack.length) return true; if (stack.some(p => p.guard?.()) && !await confirm('Discard this entry?', 'What you typed has not been saved.', 'Discard')) return false;
+  stack.forEach(p => p.leave = true); await new Promise(ok => { addEventListener('popstate', () => setTimeout(ok), { once: true }); history.go(-stack.length); }); return true;
+}
 export const onShow = [];
 
 /* ---------- sheets ---------- */
 const over = [];
 function veil(html, cancel = true) {
-  const v = document.createElement('div'); v.className = 'veil'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.innerHTML = html + (cancel ? '<button class="cancel" data-x>Cancel</button>' : '');
+  const v = document.createElement('div'); v.className = 'veil'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); $('#toast').classList.remove('on'); v.innerHTML = html + (cancel ? '<button class="cancel" data-x>Cancel</button>' : '');
   const focus = document.activeElement; $('#over').append(v); let res; const p = new Promise(ok => res = ok);
   const close = val => { if (!v.isConnected) return; over.splice(over.indexOf(close), 1); v.remove(); focus?.isConnected && focus.focus?.({ preventScroll: true }); res(val); };
   over.push(close); v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(); }); v.close = close; v.p = p; return v;
@@ -68,7 +75,7 @@ export function form(title, fields, ok = 'Save', { check, extra, text } = {}) {
     if (f.t === 'toggle') return `<span class="grow">${esc(f.l)}</span><button type="button" class="sw" role="switch" aria-label="${esc(f.l)}" aria-checked="${!!f.v}" ${a}></button>`;
     const c = f.t === 'select' ? `<select ${a}>${f.opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(f.v ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
       : f.t === 'area' ? `<textarea ${a} rows="4" placeholder="${esc(f.ph || '')}">${esc(f.v)}</textarea>`
-      : `<input ${a} type="${f.t === 'date' ? 'date' : 'text'}" ${f.t === 'money' || f.t === 'number' ? 'inputmode="decimal"' : ''} value="${esc(f.v ?? '')}" placeholder="${esc(f.ph || '')}" autocomplete="off" autocapitalize="${f.cap || 'sentences'}" maxlength="${f.max || 2000}">`;
+      : `<input ${a} type="${f.t === 'date' || f.t === 'password' ? f.t : 'text'}" ${f.t === 'money' || f.t === 'number' ? 'inputmode="decimal"' : ''} value="${esc(f.v ?? '')}" placeholder="${esc(f.ph || '')}" autocomplete="off" autocapitalize="${f.cap || 'sentences'}" maxlength="${f.max || 2000}">`;
     return `<label for="${id}">${esc(f.l)}</label>${c}`;
   };
   const v = veil(`<form class="sheet" novalidate><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}<div class="scr">${fields.map(f => `<div class="fld" data-f="${f.n}">${one(f)}</div>`).join('')}</div><div class="err" role="alert"></div><div class="btns">${extra ? `<button type="button" class="btn o d" data-extra>${esc(extra)}</button>` : ''}<button class="btn">${esc(ok)}</button></div></form>`);

@@ -9,7 +9,7 @@ export function openEntry(init = {}, opt = {}) {
   const f = { k: 'ex', date: C.today(), time: set().timeInput && isNew ? C.nowTime() : '', note: '', desc: '', tags: [], photos: [], rep: null, n: 0, ...structuredClone(init) };
   f.acc ||= pick(last[f.k + 'a']); f.expr = f.fa ? exprOf(f.fa) : exprOf(f.a); f.feeE = exprOf(f.fee); f.cur = f.fc || '';
   if (f.tplRep) f.rep = f.tplRep;
-  let on = '', drawer = '', dirty = false, saving = false;
+  let on = '', drawer = '', dirty = false, saving = false, autoCat = false, full = !set().simple || !!(f.desc || f.photos.length || f.tags.length || f.client || f.wk !== undefined || f.fee || f.rep || f.fa || opt.repId);
   const kindTitle = () => ({ in: 'Income', ex: 'Expense', tr: 'Transfer' })[f.k], order = () => f.k === 'tr' ? ['amt', 'acc', 'to', 'note'] : set().order === 'amount' ? ['amt', 'cat', 'acc', 'note'] : ['acc', 'cat', 'amt', 'note'];
   const filled = n => n === 'amt' ? f.expr : n === 'note' ? 0 : f[n];
   const rate = () => f.cur ? (C.live(S, 'cur').find(c => c.code === f.cur)?.rate || f.fr || 1) : 1;
@@ -22,19 +22,19 @@ export function openEntry(init = {}, opt = {}) {
   const page = U.push({
     keep: true, title: () => isNew ? kindTitle() : 'Edit',
     guard: () => dirty && !saving && (isNew ? !!(f.expr || f.note || f.desc || f.photos.length) : true),
-    right: () => opt.book || opt.repId ? '' : ib('star', 'book', 'Save as bookmark') + (isNew ? '' : ib('copy', 'dup', 'Copy') + ib('trash', 'del', 'Delete')),
+    right: () => opt.book || opt.repId ? '' : (full ? ib('star', 'book', 'Save as bookmark') : '') + (isNew ? '' : ib('copy', 'dup', 'Copy') + ib('trash', 'del', 'Delete')),
     body() {
       const wk = f.wk ?? !!(f.cat && C.get(S, f.cat)?.wk), person = f.k === 'tr' && [f.acc, f.to].some(a => a && C.kindOf(S, a) === 'person');
       return `<div class="kinds">${[['in', 'Income'], ['ex', 'Expense'], ['tr', 'Transfer']].map(([k, l]) => `<button class="k${k}" data-a="kind" data-v="${k}" aria-pressed="${f.k === k}">${l}</button>`).join('')}</div>
-      ${opt.book || opt.repId ? '' : `<div class="ef"><span class="l">Date</span><div class="f"><span class="dt">${dLabel(f.date)}<input type="date" data-i="date" value="${f.date}" aria-label="Date"></span>${set().timeInput ? `<span class="dt mut">${f.time || '--:--'}<input type="time" data-i="time" value="${f.time}" aria-label="Time"></span>` : ''}<span class="grow"></span>${isNew || f.tplRep ? `<button class="chip" style="margin:0" data-a="rep" aria-label="Repeat or installments">${ico('repeat')}${esc(repText())}</button>` : f.inst ? `<span class="mut sm">${f.inst.i} of ${f.inst.n}</span>` : ''}</div></div>`}
-      ${field('amt', 'Amount', amtText(), f.k === 'tr' ? `<button class="chip" style="margin:0" data-a="fld" data-v="fee">${f.feeE ? 'Fee ' + esc(f.feeE) : 'Fee'}</button>` : '')}
+      ${opt.book || opt.repId ? '' : `<div class="ef"><span class="l">Date</span><div class="f"><span class="dt">${dLabel(f.date)}<input type="date" data-i="date" value="${f.date}" aria-label="Date"></span>${set().timeInput ? `<span class="dt mut">${f.time || '--:--'}<input type="time" data-i="time" value="${f.time}" aria-label="Time"></span>` : ''}<span class="grow"></span>${(isNew || f.tplRep) && full ? `<button class="chip" style="margin:0" data-a="rep" aria-label="Repeat or installments">${ico('repeat')}${esc(repText())}</button>` : f.inst ? `<span class="mut sm">${f.inst.i} of ${f.inst.n}</span>` : ''}</div></div>`}
+      ${field('amt', 'Amount', amtText(), f.k === 'tr' && full ? `<button class="chip" style="margin:0" data-a="fld" data-v="fee">${f.feeE ? 'Fee ' + esc(f.feeE) : 'Fee'}</button>` : '')}
       ${f.k === 'tr' ? field('acc', 'From', f.acc && accName(f.acc), ib('repeat', 'swap', 'Swap accounts')) + field('to', 'To', f.to && accName(f.to)) : field('cat', 'Category', catName()) + field('acc', 'Account', f.acc && accName(f.acc))}
       <div class="ef"><span class="l">Note</span><div class="f"><input data-i="note" value="${esc(f.note)}" maxlength="200" aria-label="Note" autocomplete="off" enterkeyhint="done"></div></div><div class="sugs" id="sugs"></div>
       ${person ? `<p class="mut sm" style="padding:4px 16px;margin:0">Lending is a transfer, so it does not count as income or spending.</p>` : ''}
-      <div style="height:8px;background:var(--bg);margin-top:12px"></div>
+      ${full ? `<div style="height:8px;background:var(--bg);margin-top:12px"></div>
       <div class="ef" style="align-items:flex-start;padding-top:8px"><textarea data-i="desc" rows="2" placeholder="Description" aria-label="Description" maxlength="4000">${esc(f.desc)}</textarea>${opt.book || opt.repId ? '' : ib('cam', 'photo', 'Add photo')}</div>
       ${f.photos.length ? `<div style="display:flex;gap:10px;padding:8px 16px;flex-wrap:wrap">${f.photos.map(p => `<button data-a="seePhoto" data-v="${p}" aria-label="Open photo"><img class="ph-img" data-ph="${p}" alt="Receipt"></button>`).join('')}</div>` : ''}
-      <div style="padding:10px 16px 0">${f.k === 'tr' ? '' : `<button class="chip" data-a="work" aria-pressed="${wk}">${ico('brief')}Work</button>${wk ? `<button class="chip" data-a="client">${f.client ? esc(f.client) : 'Client'}</button>` : ''}`}${f.tags.map(t => C.get(S, t)).filter(Boolean).map(t => `<button class="chip" data-a="tag" aria-pressed="true">#${esc(t.name)}</button>`).join('')}<button class="chip" data-a="tag">${ico('tag')}Tag</button></div>`;
+      <div style="padding:10px 16px 0">${f.k === 'tr' ? '' : `<button class="chip" data-a="work" aria-pressed="${wk}">${ico('brief')}Work</button>${wk ? `<button class="chip" data-a="client">${f.client ? esc(f.client) : 'Client'}</button>` : ''}`}${f.tags.map(t => C.get(S, t)).filter(Boolean).map(t => `<button class="chip" data-a="tag" aria-pressed="true">#${esc(t.name)}</button>`).join('')}<button class="chip" data-a="tag">${ico('tag')}Tag</button></div>` : `<button class="mut md" data-a="full">${ico('down')}More details</button>`}`;
     },
     foot() {
       const b = `<div class="btns"><button class="btn" data-a="save">Save</button>${isNew && !opt.book && !opt.repId ? '<button class="btn o" style="width:46%" data-a="more">Continue</button>' : ''}</div>`;
@@ -42,16 +42,16 @@ export function openEntry(init = {}, opt = {}) {
     },
     after(el) {
       el.querySelectorAll('[data-ph]').forEach(async i => { const d = await St.getPhoto(i.dataset.ph); d ? i.src = d : i.alt = 'Photo is on another device'; });
-      el.querySelectorAll('[data-i]').forEach(i => i.addEventListener(i.dataset.i === 'date' || i.dataset.i === 'time' ? 'change' : 'input', () => { const n = i.dataset.i; if (n === 'date' && !C.validDate(i.value)) return; f[n] = i.value; dirty = true; if (n === 'date' || n === 'time') page.draw(); if (n === 'note') sugs(); }));
+      el.querySelectorAll('[data-i]').forEach(i => i.addEventListener(i.dataset.i === 'date' || i.dataset.i === 'time' ? 'change' : 'input', () => { const n = i.dataset.i; if (n === 'date' && !C.validDate(i.value)) return; f[n] = i.value; dirty = true; if (n === 'date' || n === 'time') page.draw(); if (n === 'note') { sugs(); learn(); } }));
       const nt = $('[data-i=note]', el); nt.addEventListener('focus', () => { if (drawer) { on = drawer = ''; const v = nt.selectionStart; page.draw(); const x = $('[data-i=note]', el); x.focus(); x.setSelectionRange(v, v); } sugs(); }); nt.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); nt.blur(); if (matchMedia('(hover:hover)').matches) page.acts.save(); } });
-      $('textarea', el).addEventListener('focus', () => { if (drawer) { on = drawer = ''; page.draw(); $('textarea', el).focus(); } });
+      $('textarea', el)?.addEventListener('focus', () => { if (drawer) { on = drawer = ''; page.draw(); $('textarea', el).focus(); } });
       const o = $('.f.on', el); o?.scrollIntoView({ block: 'nearest' });
     },
     acts: {
       kind(v) { if (f.k === v) return; f.k = v; f.cat = ''; delete f.wk; if (isNew) f.acc = pick(last[v + 'a']) || f.acc; dirty = true; go(drawer === 'cat' || drawer === 'to' ? '' : on); },
-      fld(v) { go(v); }, close() { go(''); },
+      full() { full = true; page.draw(); }, fld(v) { go(v); }, close() { go(''); },
       key(v) { const n = on === 'fee' ? 'feeE' : 'expr'; key(n, v); },
-      setCat(v) { const c = C.get(S, v), kids = set().subcat && C.live(S, 'cat').some(x => x.par === v); f.cat = v; if (c && f.wk === undefined && !c.wk) delete f.client; dirty = true; if (kids && !c.par) { open = v; page.draw(); } else next('cat'); },
+      setCat(v) { autoCat = false; const c = C.get(S, v), kids = set().subcat && C.live(S, 'cat').some(x => x.par === v); f.cat = v; if (c && f.wk === undefined && !c.wk) delete f.client; dirty = true; if (kids && !c.par) { open = v; page.draw(); } else next('cat'); },
       catUp() { open = ''; page.draw(); },
       setAcc(v) { f[drawer] = v; dirty = true; next(drawer); }, swap() { [f.acc, f.to] = [f.to, f.acc]; dirty = true; page.draw(); },
       sug(v) { const x = C.get(S, v); if (!x) return; f.note = x.note; if (!f.cat && f.k === x.k) f.cat = pick(x.cat) || f.cat; if (!f.expr && x.a) f.expr = exprOf(x.fa || x.a); dirty = true; page.draw(); },
@@ -92,8 +92,10 @@ export function openEntry(init = {}, opt = {}) {
     const list = accs((a, g) => !a.hidden && (f.k === 'tr' ? !(g.kind === 'debit' && a.link) : g.kind !== 'person' || f.acc === a.id)); let g0 = '';
     return `<div class="panel">${ph(f.k === 'tr' ? (drawer === 'to' ? 'To' : 'From') : 'Account', ib('plus', 'newAcc', 'Add account'))}<div class="grid">${list.map(a => { const h = a.grp !== g0 ? `<div class="gh">${esc(C.get(S, g0 = a.grp)?.name)}</div>` : ''; return `${h}<button class="${f[drawer] === a.id ? 'on' : ''}" data-a="setAcc" data-v="${a.id}">${esc(a.name)}</button>`; }).join('')}</div></div>`;
   }
-  page.acts.catOnly = v => { f.cat = v; dirty = true; next('cat'); };
+  page.acts.catOnly = v => { autoCat = false; f.cat = v; dirty = true; next('cat'); };
   page.closed = () => off(); const off = subscribe(() => { if (U.stack.includes(page) && !(page.el.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) page.draw(); });
+  // Fills the category from what was chosen for this note before, until the person picks one
+  function learn() { if (f.k === 'tr' || (f.cat && !autoCat)) return; const g = C.guessCat(S, f.note, f.k); if (g === f.cat) return; f.cat = g; autoCat = !!g; const e = $('[data-v=cat] .el', page.el); if (e) e.textContent = catName(); }
   function sugs() { const b = $('#sugs', page.el), q = f.note.trim().toLowerCase(); if (!set().autocomplete || !q) { b.innerHTML = ''; return; } const seen = new Set(), out = []; for (const x of C.live(S, 'tx')) { const n = x.note?.trim(), l = n?.toLowerCase(); if (!n || x.k !== f.k || l === q || seen.has(l) || !l.includes(q)) continue; seen.add(l); out.push(x); if (out.length > 5) break; } b.innerHTML = out.map(x => `<button class="chip" data-a="sug" data-v="${x.id}">${esc(x.note)}</button>`).join(''); }
   function clean() {
     const d = { k: f.k, date: f.date, a: Math.abs(amt() || 0), acc: f.acc, note: f.note.trim(), c: f.c || Date.now() }; const opt1 = { time: f.time, desc: f.desc.trim(), client: f.client }; for (const k in opt1) if (opt1[k]) d[k] = opt1[k];
@@ -102,7 +104,7 @@ export function openEntry(init = {}, opt = {}) {
     if (f.cur) { d.fc = f.cur; d.fa = Math.abs(C.calc(f.expr) || 0); d.fr = rate(); } return d;
   }
   async function save(again) {
-    if (saving) return; const d = clean(), bad = m => U.toast(m);
+    if (saving) return; if (!f.cat && f.note) learn(); const d = clean(), bad = m => U.toast(m);
     if (amt() == null) return go('amt'), bad('Check the amount.');
     if (!opt.book) {
       if (!d.a) return go('amt'), bad('Enter an amount.'); if (d.a > 1e13) return bad('This amount is too large.');
@@ -120,7 +122,7 @@ export function openEntry(init = {}, opt = {}) {
         else await St.save('tx', d, f.id || St.uid('t'));
       }
     } catch (x) { saving = false; throw x; }
-    if (again) { Object.assign(f, { expr: '', feeE: '', note: '', desc: '', cat: '', tags: [], photos: [], rep: null, n: 0, client: '', c: 0 }); delete f.wk; saving = dirty = false; go(order()[0]); U.toast('Saved'); }
+    if (again) { Object.assign(f, { expr: '', feeE: '', note: '', desc: '', cat: '', tags: [], photos: [], rep: null, n: 0, client: '', c: 0 }); delete f.wk; saving = dirty = autoCat = false; go(order()[0]); U.toast('Saved'); }
     else { U.back(); if (!(isNew && f.rep && d.date > C.today())) U.toast('Saved'); }
   }
   const kd = e => { if (U.stack[U.stack.length - 1] !== page || U.isOver() || !(drawer === 'amt' || drawer === 'fee') || /INPUT|TEXTAREA/.test(document.activeElement.tagName) || e.metaKey || e.ctrlKey) return; const k = { Enter: 'ok', Backspace: '<', '*': '×', '/': '÷', '-': '−', ',': '.' }[e.key] || e.key; if (/^([0-9.+−×÷=<]|ok)$/.test(k)) { e.preventDefault(); page.acts.key(k); } };

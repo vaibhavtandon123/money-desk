@@ -4,8 +4,10 @@ import * as U from './ui.js';
 import { openEntry, openTxMenu } from './entry.js';
 import { P } from './pages.js';
 import { lockStart } from './lock.js';
+import { gate } from './auth.js';
+import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -41,11 +43,22 @@ export const budBar = (used, total, mark) => { const p = total ? used / total * 
 const ui = { tab: 'trans', sub: 'daily', ym: null, st: 'stats', per: 'M', at: null, from: null, to: null, k: 'ex', open: new Set(), sel: null, noteSort: 'a' };
 export const uiState = ui;
 const TABS = [['trans', 'book', ''], ['stats', 'stats', 'Stats'], ['accs', 'wallet', 'Accounts'], ['more', 'more', 'More']];
-function drawTabs() { $('#tabs').innerHTML = TABS.map(([t, i, l]) => `<button data-a="tab" data-v="${t}" ${ui.tab === t ? 'aria-current="page"' : ''}>${ico(i)}<span>${l || dm(C.today())}</span></button>`).join(''); }
+const EXTRA = [['bolt', 'quick', 'Quick add'], ['cal', 'payday', 'Pay Day'], ['people', 'lending', 'Lending'], ['brief', 'work', 'Work & Clients'], ['scale', 'check', 'Balance check'], ['target', 'budgets', 'Budget']];
+// The sidebar extras show only on wide screens (iPad on its side, Mac)
+function drawTabs() {
+  const u = St.user(); $('#tabs').innerHTML = `<div class="xs brand"><img src="/icons/icon-192.png" alt="" width="30" height="30"><b>Money Desk</b></div><button class="xs btn" data-a="add">${ico('plus')}<span>New entry</span></button>` + TABS.map(([t, i, l]) => `<button class="tb" data-a="tab" data-v="${t}" ${ui.tab === t ? 'aria-current="page"' : ''}>${ico(i)}<span class="ns">${l || dm(C.today())}</span><span class="xs">${l || 'Entries'}</span>${t === 'more' && newsDot() ? '<i class="nd" aria-label="New"></i>' : ''}</button>`).join('') + `<div class="xs hr"></div>` + EXTRA.map(([i, v, l]) => `<button class="xs tb" data-a="go" data-v="${v}">${ico(i)}<span>${l}</span></button>`).join('') + `<button class="xs tb me" data-a="go" data-v="me"><span class="av">${esc((u?.name?.[0] || '?').toUpperCase())}</span><span class="el">${esc(u?.name || 'No account')}</span></button>`;
+}
+const wide = matchMedia('(min-width:1100px)');
+// Right side on wide screens: this month at a glance. Opened entries and pages sit on top of it.
+function drawSide() {
+  if (!wide.matches) { $('#side').innerHTML = ''; return; }
+  const ym = thisYm(), r = range(ym), txs = C.inRange(S, r.from, r.to), t = C.totals(S, txs), g = C.byCat(S, txs, 'ex').rows.slice(0, 5), pd = C.payDay(S, C.today().slice(0, 7)).filter(x => !x.done).slice(0, 5), b = C.budgetTotal(S, ym), w = C.worth(S);
+  $('#side').innerHTML = `<header><div class="bar"><h1>${ymLabel(ym)}</h1></div></header><div class="scr"><div class="card"><div class="kv">Income<b>${M(t.in, 'in')}</b></div><div class="kv">Spent<b>${M(t.ex, 'ex')}</b></div><div class="kv">Total<b>${M(t.net)}</b></div>${b ? `<div style="padding-top:8px">${budBar(t.ex, b)}<div class="kv sm">Budget<b>${esc(money(b))}</b></div></div>` : ''}</div>${pd.length ? `<div class="card"><h2>${ico('cal')}Left to pay</h2>${pd.map(x => `<div class="kv"><span class="el">${esc(x.name)}</span><b>${x.a ? M(x.a) : ''} <span class="mut sm">${dm(x.due)}</span></b></div>`).join('')}<div style="padding-top:8px"><button class="btn o" data-a="go" data-v="payday">Open Pay Day</button></div></div>` : ''}${g.length ? `<div class="card"><h2>${ico('stats')}Where it went</h2>${g.map((x, i) => { const c = C.catInfo(S, x.id); return `<div class="kv"><span class="el"><i class="dot" style="display:inline-block;margin-right:8px;background:${U.PAL[i]}"></i>${esc(c.icon || '')} ${esc(c.name)}</span><b>${M(x.a)}</b></div>`; }).join('')}</div>` : ''}<div class="card"><h2>${ico('wallet')}You have</h2><div class="kv">Assets<b>${M(w.assets)}</b></div><div class="kv">Liabilities<b>${M(w.liab)}</b></div><div class="kv">Total<b>${M(w.total)}</b></div></div></div>`;
+}
 let lastTab;
 export function drawMain() {
   const key = ui.tab + ui.sub + ui.st, top = lastTab === key ? $('#main .scr')?.scrollTop || 0 : 0; lastTab = key;
-  $('#main').innerHTML = V[ui.tab](); const s = $('#main .scr'); if (s) s.scrollTop = top; drawTabs();
+  $('#main').innerHTML = V[ui.tab](); const s = $('#main .scr'); if (s) s.scrollTop = top; drawTabs(); drawSide();
 }
 export function refresh() { drawMain(); U.stack.forEach(p => p.keep ? p.onData?.() : p.draw()); }
 
@@ -56,12 +69,13 @@ const V = {
     const carry = s.carry && !yearly ? C.carryBefore(S, r.from) : 0, show = { ...t, net: t.net + carry };
     const carryRow = carry ? `<div class="row"><span class="grow mut">Carried over from earlier months</span>${M(carry)}</div>` : '';
     let body = '', cls = 'scr fabs';
+    const top = ui.sub === 'daily' && !ui.sel && ui.ym === thisYm() ? strip() : '';
     if (ui.sub === 'daily') body = txs.length ? dayList(txs, ui.sel) + carryRow : carryRow + U.empty('No entries this month', 'book');
     if (ui.sub === 'cal') { cls = 'scr'; body = calendar(r, txs, s); }
     if (yearly) body = months(yr);
     if (ui.sub === 'sum') body = summary(r, txs, t) ;
     if (ui.sub === 'memo') { const ms = C.live(S, 'memo').filter(m => m.pin || (m.date >= r.from && m.date <= r.to)).sort((a, b) => (b.pin || 0) - (a.pin || 0) || (a.date < b.date ? 1 : -1)); body = ms.length ? ms.map(m => `<button class="row" data-a="memo" data-v="${m.id}"><span class="dot" style="background:${esc(m.color || 'var(--t3)')}"></span><span class="grow"><span class="el" style="display:block">${esc(m.title || 'Untitled')}</span><span class="sm mut el" style="display:block">${dm(m.date)} · ${esc(m.body)}</span></span>${m.pin ? ico('pin') : ''}</button>`).join('') : U.empty('No notes this month', 'edit'); }
-    return `<header><div class="bar">${ib('search', 'search', 'Search')}<h1>Trans.</h1><span class="sp"></span>${ib('star', 'bookmarks', 'Bookmarks')}${ib('filter', 'filter', 'Filter')}</div>${monNav(yearly ? yr : ymLabel(ui.ym))}${subs('sub', ui.sub, subL)}</header>${ui.sub === 'memo' ? '' : totBar(show)}${ui.sub === 'cal' ? `<div class="calh">${[...Array(7)].map((_, i) => { const d = (i + s.weekStart) % 7; return `<span class="${d === 0 ? 'ex' : d === 6 ? 'in' : ''}">${WD[d]}</span>`; }).join('')}</div>` : ''}<div class="${cls}" ${ui.sub === 'cal' ? 'style="display:flex;flex-direction:column"' : ''}>${body}</div>${ui.sel ? selBar() : `<button class="fab" data-a="${ui.sub === 'memo' ? 'memo' : 'add'}" aria-label="${ui.sub === 'memo' ? 'Add note' : 'Add entry'}">${ico('plus')}</button>`}`;
+    return `<header><div class="bar">${ib('search', 'search', 'Search')}<h1>Trans.</h1><span class="sp"></span>${ib('star', 'bookmarks', 'Bookmarks')}${ib('filter', 'filter', 'Filter')}</div>${monNav(yearly ? yr : ymLabel(ui.ym))}${subs('sub', ui.sub, subL)}</header>${ui.sub === 'memo' ? '' : totBar(show)}${top}${ui.sub === 'cal' ? `<div class="calh">${[...Array(7)].map((_, i) => { const d = (i + s.weekStart) % 7; return `<span class="${d === 0 ? 'ex' : d === 6 ? 'in' : ''}">${WD[d]}</span>`; }).join('')}</div>` : ''}<div class="${cls}" ${ui.sub === 'cal' ? 'style="display:flex;flex-direction:column"' : ''}>${body}</div>${ui.sel ? selBar() : `<button class="fab" data-a="${ui.sub === 'memo' ? 'memo' : 'add'}" aria-label="${ui.sub === 'memo' ? 'Add note' : 'Add entry'}">${ico('plus')}</button>`}`;
   },
   stats() {
     const per = periodOf(), PL = { W: 'Weekly', M: 'Monthly', Y: 'Yearly', P: 'Period', T: 'Trend' }, txs = C.inRange(S, per.from, per.to), t = C.totals(S, txs);
@@ -91,13 +105,18 @@ const V = {
     return `<header><div class="bar">${ib('line', 'worth', 'Net worth trend')}<h1>Accounts</h1><span class="sp"></span>${ib('edit', 'go', 'Edit accounts', 'accounts')}${ib('plus', 'newAcc', 'Add account')}</div></header>${totBar({ in: w.assets, ex: w.liab, net: w.total }, ['Assets', 'Liabilities', 'Total'])}<div class="scr">${body || U.empty('Add your first account', 'wallet')}</div>`;
   },
   more() {
-    const s = set(), sy = St.syncOn() ? { ok: 'On', busy: 'Syncing', error: 'Problem' }[St.sync.state] || 'On' : 'Off', row = (i, l, a, v = '', d = '') => `<button class="row" data-a="go" data-v="${a}">${ico(i)}<span class="grow">${l}${d ? `<span class="sm mut el" style="display:block">${d}</span>` : ''}</span>${v ? `<span class="v">${esc(v)}</span>` : ''}</button>`;
-    return `<header><div class="bar"><h1>Settings</h1><span class="sp"></span><span class="mut sm" style="padding-right:8px">${VERSION}</span></div></header><div class="scr">${row('people', 'Lending', 'lending', '', 'Money you gave or borrowed')}${row('brief', 'Work & Clients', 'work', '', 'Shoot income, costs and profit')}${row('calc', 'Calculator', 'calc')}
-      <div class="sec">Entries</div>${row('gear', 'Entry settings', 'entrySet', '', 'Month start, carry over, period and more')}${row('repeat', 'Repeat', 'repeats')}
-      <div class="sec">Categories and accounts</div>${row('cin', 'Income categories', 'catsIn')}${row('cout', 'Expense categories', 'catsEx')}${row('wallet', 'Accounts', 'accSet', '', 'Groups, order, totals, card display')}${row('target', 'Budget', 'budgets')}${row('tag', 'Tags', 'tags')}
-      <div class="sec">App</div>${row('cloud', 'Sync', 'sync', sy, 'Same data on iPhone, iPad and Mac')}${row('save', 'Backup', 'backup', '', 'Excel, import, restore, reset')}${row('lock', 'Passcode', 'passcode', dev.get('pin') ? 'On' : 'Off')}${row('coin', 'Main currency', 'mainCur', `${s.currency} (${s.symbol})`)}${row('coin', 'Other currencies', 'curs')}${row('bell', 'Daily reminder', 'reminder')}${row('style', 'Style', 'style', { dark: 'Dark', light: 'Light', auto: 'Automatic' }[s.theme])}${row('help', 'Help', 'help')}<div style="height:24px"></div></div>`;
+    const s = set(), u = St.user(), acc = St.syncOn(), sy = acc ? u.out ? 'Log in again' : { busy: 'Syncing', error: 'Problem' }[St.sync.state] || 'Synced' : 'Off', full = !s.simple, row = (i, l, a, v = '', d = '', dot = false) => `<button class="row" data-a="go" data-v="${a}">${ico(i)}<span class="grow"><span class="el" style="display:block">${l}</span>${d ? `<span class="sm mut el" style="display:block">${d}</span>` : ''}</span>${v ? `<span class="v">${esc(v)}</span>` : ''}${dot ? '<span class="dot"></span>' : ''}</button>`;
+    return `<header><div class="bar"><h1>Settings</h1><span class="sp"></span><button class="mut sm vb" data-a="go" data-v="news">${VERSION}</button></div></header><div class="scr">${row('user', acc ? esc(u.name) : 'Log in or create account', 'me', acc ? sy : '', acc ? esc(u.email) : 'Backups, and the same data on every device', acc && (u.out || !!u.bkErr))}${u?.admin ? row('shield', 'People', 'people', '', 'Accounts, passwords and access') : ''}${row('gift', "What's New", 'news', '', '', newsDot())}
+      <div class="sec">Every day</div>${row('cal', 'Pay Day', 'payday', '', 'Bills to pay this month')}${row('people', 'Lending', 'lending', '', 'Money you gave or borrowed')}${row('brief', 'Work & Clients', 'work', '', 'Shoot income, costs and profit')}${row('scale', 'Balance check', 'check', '', 'Compare with your bank')}${full ? row('calc', 'Calculator', 'calc') : ''}
+      <div class="sec">Setup</div>${row('wallet', 'Accounts and cards', full ? 'accSet' : 'accounts')}${row('cout', 'Expense categories', 'catsEx')}${row('cin', 'Income categories', 'catsIn')}${row('target', 'Budget', 'budgets')}${full ? row('repeat', 'Repeat', 'repeats') + row('tag', 'Tags', 'tags') + row('gear', 'Entry settings', 'entrySet', '', 'Month start, carry over, period and more') : ''}
+      <div class="sec">App</div>${row('save', 'Backup', 'backup', '', 'Google Drive, Excel, import, restore')}${row('lock', 'Passcode', 'passcode', dev.get('pin') ? 'On' : 'Off')}${row('style', 'Style', 'style', { dark: 'Dark', light: 'Light', auto: 'Automatic' }[s.theme])}${row('bell', 'Daily reminder', 'reminder')}${full ? row('coin', 'Main currency', 'mainCur', `${s.currency} (${s.symbol})`) + row('coin', 'Other currencies', 'curs') : ''}${row('help', 'Help', 'help')}
+      <div class="row">${ico('leaf')}<span class="grow">Simple mode<span class="sm mut" style="display:block">Hides options you rarely need</span></span><button class="sw" role="switch" aria-checked="${!full}" aria-label="Simple mode" data-a="simple"></button></div><div style="height:24px"></div></div>`;
   },
 };
+function strip() {
+  const d = C.today(), t = C.totals(S, C.inRange(S, d, d)).ex, bill = C.live(S, 'acc').filter(a => !a.hidden && C.kindOf(S, a.id) === 'card').map(a => ({ a, c: C.cardInfo(S, a.id) })).filter(x => x.c.payable > 0).sort((p, q) => p.c.due < q.c.due ? -1 : 1)[0];
+  return `<div class="strip"><span>Today<b>${M(t, t ? 'ex' : '')}</b></span>${bill ? `<button data-a="go" data-v="payday"><span class="el">${esc(bill.a.name)}, pay by ${dLabel(bill.c.due).slice(5, -5)}</span><b>${M(bill.c.payable)}</b></button>` : ''}</div><button class="qbar" data-a="go" data-v="quick">${ico('bolt')}<span class="el">Quick add: petrol 500 cash</span></button>`;
+}
 function calendar(r, txs, s) {
   const by = {}; txs.forEach(x => (by[x.date] ||= []).push(x)); let d = C.weekStartOf(r.from, s.weekStart), out = '';
   for (let i = 0; i < 42; i++, d = C.addDays(d, 1)) {
@@ -152,7 +171,7 @@ export async function pickMonth(ym) {
 const shift = n => { ui.ym = ui.sub === 'month' ? C.ymAdd(ui.ym, 12 * n) : C.ymAdd(ui.ym, n); ui.sel = null; drawMain(); };
 const stShift = n => { ui.at = ui.per === 'W' ? C.addDays(ui.at, 7 * n) : C.ymAdd(ui.at.slice(0, 7), ui.per === 'Y' ? 12 * n : n); drawMain(); };
 Object.assign(U.acts, {
-  back: () => U.back(),
+  back: () => U.back(), simple: () => St.setPref({ simple: !set().simple }),
   tab(v) { if (ui.tab === v && v === 'trans') { ui.ym = thisYm(); if (ui.sub === 'month') ui.sub = set().start; } if (v === 'stats' && ui.tab !== 'stats' && !ui.at) ui.at = ui.ym; ui.tab = v; ui.sel = null; drawMain(); },
   sub(v) { ui.sub = v; ui.sel = null; drawMain(); }, mon: v => shift(+v), stMon: v => stShift(+v),
   async pickMon() { const st = ui.tab === 'stats', v = await pickMonth((st ? ui.at : ui.ym).slice(0, 7)); if (v) { st ? ui.at = ui.per === 'W' ? range(v).from : v : ui.ym = v; if (!st && ui.sub === 'month') ui.open.add(v); drawMain(); } },
@@ -175,10 +194,11 @@ Object.assign(U.acts, {
 });
 async function askDates() { const f = await U.form('Period', [{ n: 'a', l: 'From', t: 'date', v: ui.from || range(thisYm()).from }, { n: 'b', l: 'To', t: 'date', v: ui.to || C.today() }], 'Show', { check: v => !C.validDate(v.a) || !C.validDate(v.b) ? 'Choose both dates.' : v.a > v.b ? 'The start date must be before the end date.' : '' }); if (f) { ui.from = f.a; ui.to = f.b; } return f; }
 
+const OPENS = new Set(['tab', 'add', 'addOn', 'tx', 'go', 'acc', 'newAcc', 'memo', 'search', 'filter', 'bookmarks', 'worth', 'catStat', 'noteTx', 'goWeek', 'day']);
 document.addEventListener('click', async e => {
   if (held) { held = false; e.preventDefault(); return; }
   const b = e.target.closest('[data-a]'); if (!b || b.disabled || !b.dataset.a || $('#over').contains(b)) return;
-  const page = U.stack.find(p => p.el.contains(b)), f = page?.acts?.[b.dataset.a] || U.acts[b.dataset.a];
+  const page = U.stack.find(p => p.el.contains(b)); if (!page && U.stack.length && OPENS.has(b.dataset.a) && !await U.clear()) return; const f = page?.acts?.[b.dataset.a] || U.acts[b.dataset.a];
   try { await f?.(b.dataset.v, b, e); } catch (x) { console.error(x); U.toast(x.message || 'Something went wrong.'); }
 });
 // Hold an entry to select several
@@ -192,25 +212,36 @@ $('#main').addEventListener('touchend', e => { if (sx == null || ui.sel) return;
 // No zooming
 ['gesturestart', 'gesturechange', 'dblclick'].forEach(n => document.addEventListener(n, e => e.preventDefault(), { passive: false }));
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-addEventListener('keydown', e => { if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !U.stack.length && !U.isOver() && $('#lock').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); U.acts.add(); } });
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || U.isOver() || !$('#lock').hidden || !$('#auth').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const k = e.key.toLowerCase(), docked = wide.matches && !U.stack.some(p => p.guard), f = k === 'q' && !U.stack.length ? () => P.quick() : U.stack.length && !docked ? null : k === 'n' ? () => U.acts.add() : k === '/' ? () => P.search() : '1234'.includes(k) && k ? () => U.acts.tab(TABS[k - 1][0]) : (k === 'arrowleft' || k === 'arrowright') && !U.stack.length ? () => { const n = k === 'arrowleft' ? -1 : 1; ui.tab === 'trans' ? shift(n) : ui.tab === 'stats' && ui.per !== 'P' && stShift(n); } : null;
+  if (f) { e.preventDefault(); U.clear().then(ok => ok && f()); }
+});
+wide.addEventListener('change', () => { if (!$('#app').hidden) drawMain(); });
 
 export function theme() { const t = set().theme, l = t === 'light' || (t === 'auto' && matchMedia('(prefers-color-scheme:light)').matches), r = document.documentElement; r.dataset.theme = l ? 'light' : 'dark'; r.style.setProperty('--in', set().colors === 'in' ? 'var(--red)' : 'var(--blue)'); r.style.setProperty('--ex', set().colors === 'in' ? 'var(--blue)' : 'var(--red)'); $('meta[name=theme-color]').content = l ? '#ffffff' : '#26282e'; }
 matchMedia('(prefers-color-scheme:light)').addEventListener('change', theme);
 
 /* ---------- start ---------- */
+let asked = false; // when the server says this device is logged out, ask once, and never in the middle of an entry
+async function askLogin() { if (asked || !St.user()?.out || U.stack.length || U.isOver() || !$('#lock').hidden) return; asked = true; await gate('out', { email: St.user().email }); if (!St.user()?.out) location.reload(); }
 async function start() {
-  history.replaceState({ n: 0 }, '', location.pathname + location.search);
+  history.replaceState({ n: 0 }, '', location.pathname + location.search); theme();
+  if (!St.user()) await gate();
   await St.open(); theme(); ui.ym = ui.at = thisYm(); ui.sub = set().start;
-  St.onChange(w => { if (w === 'write' || w === 'remote') { theme(); refresh(); } else if (ui.tab === 'more' && !U.stack.length) drawMain(); else U.stack.forEach(p => p.live && p.draw()); if (w === 'remote') St.runDue(); });
+  St.onChange(w => { if (w === 'write' || w === 'remote') { theme(); refresh(); } else if (ui.tab === 'more' && !U.stack.length) drawMain(); else U.stack.forEach(p => p.live && p.draw()); if (w === 'remote') St.runDue(); if (w === 'out') setTimeout(askLogin, 300); });
   await St.runDue(); drawMain(); $('#app').hidden = false; await lockStart();
+  if (St.syncOn() && !St.user().out && !dev.get('seq', 0)) { $('#main').classList.add('load'); await St.syncNow(); $('#main').classList.remove('load'); } else St.syncSoon(100);
   const q = new URLSearchParams(location.search);
   if (q.has('add')) { history.replaceState({ n: 0 }, '', '/'); openEntry({ k: { income: 'in', transfer: 'tr' }[q.get('add')] || 'ex', a: C.parseAmt(q.get('amount')) || 0, note: (q.get('note') || '').slice(0, 200) }); }
-  St.syncSoon(100); let day = C.today();
-  const wake = async () => { if (document.visibilityState !== 'visible') return; if (day !== C.today()) { if (ui.ym === C.monthOf(day, set().monthStart)) ui.ym = thisYm(); day = C.today(); drawMain(); } await St.runDue(); St.syncSoon(100); update(); };
+  else if (needsSetup() && !(St.syncOn() && St.sync.state === 'error')) { dev.set('ver', VERSION); dev.set('news', VERSION); drawMain(); if (await U.sheet('Welcome to Money Desk', [{ l: 'Set up my accounts', v: 1 }, { l: 'I will do it later', v: 2 }], 'Four short questions about your bank, card, cash and lending.') === 1) await firstSetup(); else await St.setPref({ setup: 1 }); }
+  else { await askLogin(); if (!U.stack.length) await newsPopup(); }
+  let day = C.today();
+  const wake = async () => { if (document.visibilityState !== 'visible') return; if (day !== C.today()) { if (ui.ym === C.monthOf(day, set().monthStart)) ui.ym = thisYm(); day = C.today(); drawMain(); } await St.runDue(); St.syncSoon(100); askLogin(); update(); };
   document.addEventListener('visibilitychange', wake); addEventListener('online', () => St.syncSoon(100)); setInterval(wake, 60000);
-  if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; swap(); } }); navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 }
+function worker() { if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; swap(); } }); navigator.serviceWorker.register('/sw.js').catch(() => {}); } }
 // A new version is downloaded in the background and starts when no screen is open
-let fresh = false, lastCheck = Date.now(); const swap = () => { if (fresh && !U.stack.length && !U.isOver() && $('#lock').hidden) location.reload(); };
+let fresh = false, lastCheck = Date.now(); const swap = () => { if (fresh && !U.stack.length && !U.isOver() && $('#lock').hidden && $('#auth').hidden) location.reload(); };
 async function update() { swap(); if (Date.now() - lastCheck < 6e5) return; lastCheck = Date.now(); (await navigator.serviceWorker?.getRegistration())?.update().catch(() => {}); }
-start().catch(e => { console.error(e); document.body.innerHTML = '<div class="empty"><p>Money Desk could not open its storage. Close other Money Desk windows, turn off Private Browsing, and open the app again.</p></div>'; });
+worker(); start().catch(e => { console.error(e); document.body.innerHTML = '<div class="empty"><p>Money Desk could not open its storage. Close other Money Desk windows, turn off Private Browsing, and open the app again.</p></div>'; });

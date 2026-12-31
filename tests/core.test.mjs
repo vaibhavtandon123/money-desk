@@ -65,3 +65,20 @@ test('installments, budgets, merge', () => {
   const S = mk(); C.put(S, { id: 'bud_cat_ex0', t: 'bud', u: 2, d: { a: 500, by: { '2027-02': 900 } } }); assert.equal(C.budgetTotal(S, '2027-01'), 500); assert.equal(C.budgetTotal(S, '2027-02'), 900);
   assert.equal(C.mergeIn(S, { id: 'acc_cash', t: 'acc', u: 0, d: {} }), false); assert.equal(C.mergeIn(S, { id: 'acc_cash', t: 'acc', u: 9, x: 1, d: {} }), true); assert.equal(C.get(S, 'acc_cash'), null);
 });
+
+test('one line entry', () => {
+  const S = mk(); C.put(S, { id: 'rahul', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'Rahul' } }); C.put(S, { id: 'hd', t: 'acc', u: 2, d: { grp: 'grp_bank', name: 'HDFC Bank', o: 5 } }); C.put(S, { id: 'hc', t: 'acc', u: 2, d: { grp: 'grp_card', name: 'HDFC Card', o: 5 } });
+  const q = s => C.parseQuick(S, s, '2027-01-10'), is = (s, o) => { const r = q(s); for (const k in o) assert.equal(r[k], o[k], `${s} -> ${k}`); };
+  is('petrol 500 cash', { k: 'ex', a: 50000, acc: 'acc_cash', cat: 'cat_ex3', note: 'Petrol', date: '2027-01-10' });
+  is('₹1,250.50 swiggy yesterday', { a: 125050, cat: 'cat_ex0', note: 'Swiggy', date: '2027-01-09', acc: 'acc_bank' });
+  is('2 chai 40', { a: 4000, cat: 'cat_ex0' }); is('got 25k from Epstom', { k: 'in', a: 2500000, cat: 'cat_in0', note: 'Epstom' }); is('1.5 lakh camera hdfc card', { a: 15000000, acc: 'hc', cat: 'cat_ex5' }); is('lunch 300 hdfc', { acc: 'hd' });
+  is('gave Rahul 2000', { k: 'tr', a: 200000, acc: 'acc_bank', to: 'rahul' }); is('Rahul se 500 wapas mila cash', { k: 'tr', acc: 'rahul', to: 'acc_cash', a: 50000 }); is('uber 250 on 31 dec', { a: 25000, date: '2026-12-31', cat: 'cat_ex2' }); is('chai', { a: 0, cat: 'cat_ex0' }); is('', { a: 0, cat: '' });
+  S.tx({ k: 'ex', a: 1, acc: 'acc_cash', cat: 'cat_ex13', note: 'Petrol', date: '2027-01-09' }); is('petrol 100', { cat: 'cat_ex13' });
+});
+test('pay day', () => {
+  const S = mk(); S.tx({ k: 'ex', a: 70000, acc: 'acc_card', date: '2026-12-10' }); C.put(S, { id: 'rent', t: 'bill', u: 2, d: { name: 'Rent', a: 1200000, day: 1, from: '2027-01', every: 1 } }); C.put(S, { id: 'ins', t: 'bill', u: 2, d: { name: 'Insurance', a: 0, day: 31, from: '2027-01', every: 3 } });
+  C.put(S, { id: 'r1', t: 'rep', u: 2, d: { freq: 'm1', start: '2026-12-05', tpl: { k: 'ex', a: 99900, note: 'AppleCare+' } } });
+  let l = C.payDay(S, '2027-01', '2027-01-01'); assert.deepEqual(l.map(x => [x.name, x.a, x.due, x.done]), [['Credit Card', 70000, '2027-01-01', false], ['Rent', 1200000, '2027-01-01', false], ['AppleCare+', 99900, '2027-01-05', false], ['Insurance', 0, '2027-01-31', false]]);
+  C.put(S, { id: 'bl_rent_2027-01', t: 'tx', u: 3, d: { k: 'ex', a: 1250000, acc: 'acc_bank', date: '2027-01-01' } }); S.tx({ k: 'tr', a: 70000, acc: 'acc_bank', to: 'acc_card', date: '2027-01-01' });
+  l = C.payDay(S, '2027-01', '2027-01-01'); assert.equal(l.filter(x => x.done).length, 2); assert.equal(l.find(x => x.name === 'Rent').a, 1250000); assert.deepEqual(C.payDay(S, '2027-02', '2027-01-01').map(x => x.name), ['Rent', 'AppleCare+']); assert.equal(C.payDay(S, '2026-12', '2027-01-01').some(x => x.kind === 'bill'), false);
+});

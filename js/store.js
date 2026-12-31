@@ -7,19 +7,33 @@ const emit = why => subs.forEach(f => f(why));
 const pr = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const done = t => new Promise((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error('Could not save on this device.')); });
 
-export const dev = { // small settings that belong to this device only
-  get: (k, d = null) => { try { const v = localStorage.getItem('md_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set: (k, v) => { try { v == null ? localStorage.removeItem('md_' + k) : localStorage.setItem('md_' + k, JSON.stringify(v)); } catch {} },
-};
+const raw = { get: (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+// Who is using this device. null = nobody yet, {guest: true} = no account
+export const user = () => raw.get('mduser');
+export const setUser = u => raw.set('mduser', u);
+const pre = u => u && !u.guest ? `md_${u.id}_` : 'md_', dbName = u => u && !u.guest ? 'money-desk-' + u.id : 'money-desk';
+export const dev = { get: (k, d) => raw.get(pre(user()) + k, d), set: (k, v) => raw.set(pre(user()) + k, v) }; // small settings that belong to this person on this device
+const openDb = name => { const rq = indexedDB.open(name, 1); rq.onupgradeneeded = () => { rq.result.createObjectStore('rec', { keyPath: 'id' }); rq.result.createObjectStore('photo', { keyPath: 'id' }); }; return pr(rq); };
+const dropDb = name => new Promise(ok => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = ok; });
 export async function open() {
-  const rq = indexedDB.open('money-desk', 1);
-  rq.onupgradeneeded = () => { rq.result.createObjectStore('rec', { keyPath: 'id' }); rq.result.createObjectStore('photo', { keyPath: 'id' }); };
-  db = await pr(rq); db.onversionchange = () => db.close();
+  db = await openDb(dbName(user())); db.onversionchange = () => db.close();
   const rows = await pr(db.transaction('rec').objectStore('rec').getAll());
   rows.forEach(r => S.recs.set(r.id, r)); S.cache = {};
   if (!rows.length) await saveRaw(C.seed());
   navigator.storage?.persist?.().catch(() => {});
 }
+// Entries made before logging in, on this device only
+export async function guestCount() { try { if (indexedDB.databases && !(await indexedDB.databases()).some(d => d.name === 'money-desk')) return 0; const g = await openDb('money-desk'), n = (await pr(g.transaction('rec').objectStore('rec').getAll())).filter(r => r.t === 'tx' && !r.x).length; g.close(); return n; } catch { return 0; } }
+// Moves the device onto an account. keep = bring the entries made without an account along
+export async function enter(u, keep) {
+  const was = user(); if (was && !was.guest && was.id !== u.id) await wipeUser(was); if (db) { db.close(); db = null; }
+  if (keep) {
+    const g = await openDb('money-desk'), n = await openDb(dbName(u)), all = s => pr(g.transaction(s).objectStore(s).getAll()), recs = await all('rec'), pics = await all('photo');
+    const t = n.transaction(['rec', 'photo'], 'readwrite'); recs.forEach(r => t.objectStore('rec').put({ ...r, s: 1 })); pics.forEach(p => t.objectStore('photo').put({ ...p, s: 1 })); await done(t); g.close(); n.close(); raw.set(`md_${u.id}_seq`, 0);
+  }
+  setUser(u); if (keep) await dropDb('money-desk');
+}
+async function wipeUser(u) { await dropDb(dbName(u)); try { Object.keys(localStorage).filter(k => k.startsWith(pre(u)) && (!u.guest || !/^md_u[0-9a-f]{14}_/.test(k))).forEach(k => localStorage.removeItem(k)); } catch {} }
 async function saveRaw(recs) {
   if (!recs.length) return;
   const t = db.transaction('rec', 'readwrite'), o = t.objectStore('rec'); recs.forEach(r => o.put(r)); await done(t);
@@ -48,28 +62,35 @@ export async function getPhoto(id) {
 }
 const allPhotos = () => pr(db.transaction('photo').objectStore('photo').getAll());
 
-/* ---------- sync ---------- */
+/* ---------- account and sync ---------- */
 export const sync = { state: 'off', msg: '', at: dev.get('syncAt') };
-export const syncOn = () => !!dev.get('key');
+export const syncOn = () => !!user()?.token;
 let timer, busy = false, again = false;
-export function syncSoon(ms = 1500) { if (!syncOn()) return; clearTimeout(timer); timer = setTimeout(syncNow, ms); }
-async function api(fn, arg, key = dev.get('key')) {
+export function syncSoon(ms = 1500) { if (!syncOn() || user().out) return; clearTimeout(timer); timer = setTimeout(syncNow, ms); }
+export async function api(fn, arg = {}) {
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 60000);
   try {
-    const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn, arg, key }), signal: ac.signal });
-    const j = await r.json(); if (j.e) throw Object.assign(new Error(j.e), { code: j.c }); return j.r;
-  } catch (e) { if (e.code) throw e; throw new Error(navigator.onLine === false ? 'You are offline. Changes are saved on this device.' : e.name === 'AbortError' ? 'The server took too long to answer.' : e.message); }
+    const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn, arg, token: user()?.token }), signal: ac.signal });
+    const j = await r.json(); if (j.e) { if ((j.c === 'AUTH' || (j.c === 'MUST' && fn === 'sync')) && syncOn()) { setUser({ ...user(), out: 1 }); emit('out'); } throw Object.assign(new Error(j.e), { code: j.c || 'ERR' }); } return j.r;
+  } catch (e) { if (e.code && typeof e.code === 'string') throw e; throw new Error(navigator.onLine === false ? 'You are offline. Changes are saved on this device.' : e.name === 'AbortError' ? 'The server took too long to answer.' : 'The server could not be reached. Try again.'); }
   finally { clearTimeout(t); }
 }
-export async function connect(key) { key = key.trim().toUpperCase(); await api('ping', {}, key); dev.set('key', key); dev.set('seq', 0); await syncNow(); if (sync.state === 'error') throw new Error(sync.msg); }
-export function disconnect() { dev.set('key', null); dev.set('seq', null); sync.state = 'off'; emit('sync'); }
+// The password is scrambled here, so it never leaves this device as typed
+export async function scramble(email, pw) {
+  const e = new TextEncoder(), k = await crypto.subtle.importKey('raw', e.encode(pw), 'PBKDF2', false, ['deriveBits']);
+  return [...new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: e.encode('money-desk:' + email.trim().toLowerCase()), iterations: 210000 }, k, 256))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+export const device = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /Mac/.test(u) ? 'Mac' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : 'Other'; };
+export const unsent = () => [...S.recs.values()].filter(r => r.s && r.u > 1).length;
+export async function logout() { const u = user(); clearTimeout(timer); if (u?.token && !u.out) try { await api('logout'); } catch {} if (db) db.close(); await wipeUser(u); setUser(null); }
 export async function syncNow() {
-  if (!syncOn()) return; if (busy) { again = true; return; }
+  if (!syncOn() || user().out) return; if (busy) { again = true; return; }
   busy = true; sync.state = 'busy'; emit('sync'); let changed = false;
   try {
     for (let g = 0; g < 500; g++) {
       const dirty = [...S.recs.values()].filter(r => r.s).slice(0, 300), seq = dev.get('seq', 0);
       const r = await api('sync', { since: seq, recs: dirty.map(({ id, t, u, x, d }) => ({ id, t, u, x, d })) });
+      if (r.me) { const { must, ...me } = r.me; setUser({ ...user(), ...me }); }
       const got = [];
       for (const n of r.recs) { const o = S.recs.get(n.id); if (!o || n.u > o.u || (n.u === o.u && o.s)) { got.push({ ...n, s: 0 }); if (!o || n.u > o.u) changed = true; } }
       const have = new Set(got.map(n => n.id));
@@ -77,9 +98,9 @@ export async function syncNow() {
       await saveRaw(got); dev.set('seq', r.seq);
       if (!r.more && ![...S.recs.values()].some(x => x.s)) break;
     }
-    for (const p of await allPhotos()) if (p.s) { await api('photoPut', { id: p.id, data: p.data }); const t = db.transaction('photo', 'readwrite'); t.objectStore('photo').put({ ...p, s: 0 }); await done(t); }
+    for (const p of await allPhotos()) if (p.s) { const x = C.live(S, 'tx').find(x => x.photos?.includes(p.id)); await api('photoPut', { id: p.id, data: p.data, date: x?.date }); const t = db.transaction('photo', 'readwrite'); t.objectStore('photo').put({ ...p, s: 0 }); await done(t); }
     sync.state = 'ok'; sync.msg = ''; sync.at = Date.now(); dev.set('syncAt', sync.at);
-  } catch (e) { sync.state = 'error'; sync.msg = e.message; if (e.code === 'KEY') sync.msg = 'The sync key is not correct.'; }
+  } catch (e) { sync.state = 'error'; sync.msg = e.message; }
   busy = false; emit(changed ? 'remote' : 'sync'); if (again) { again = false; syncSoon(300); }
 }
 
@@ -98,4 +119,4 @@ export async function eraseAll() {
   await write([...S.recs.values()].filter(r => !r.x || r.t === 'set').map(r => ({ id: r.id, x: 1, d: r.t === 'set' ? {} : undefined })));
   await write(C.seed());
 }
-export async function wipeDevice() { db.close(); await new Promise(ok => { const r = indexedDB.deleteDatabase('money-desk'); r.onsuccess = r.onerror = r.onblocked = ok; }); try { Object.keys(localStorage).filter(k => k.startsWith('md_')).forEach(k => localStorage.removeItem(k)); } catch {} }
+export async function wipeDevice() { const u = user(); if (db) db.close(); await wipeUser(u || { guest: true }); setUser(null); }

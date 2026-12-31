@@ -1,65 +1,189 @@
-/* Money Desk backend. Data lives in the "Money Desk" sheet in Google Drive: My Apps / Money Desk.
- * First time: choose "setup" in the function list, press Run, press Allow, and copy the SYNC KEY from the log.
+/* Money Desk backend. Everything is kept in Google Drive: My Apps / Money Desk.
+ *   Admin / Users                      who has an account (passwords are stored only as scrambled codes)
+ *   <Name> (<email>) / 1. Live Data    the sheet the app works with
+ *                      2. Readable Data   a clean copy to read, print or share
+ *                      3. Full Backups    a dated copy from every night
+ *                      4. Receipts        photos, by year and month
+ * First time: choose "setup" in the function list, press Run, then Allow.
  * After that this project keeps itself up to date from GitHub. */
-var APP_VERSION = '1.0.1';
+var APP_VERSION = '1.1.0';
 var AUTO_SRC = 'https://raw.githubusercontent.com/vaibhavtandon123/money-desk/main/apps-script/Code.gs.txt';
-var TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set'];
+var TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set', 'bill'];
 var HEAD = ['id', 'type', 'updated', 'deleted', 'seq', 'json'];
+var UCOL = ['id', 'email', 'name', 'role', 'status', 'created', 'lastUsed', 'entries', 'salt', 'hash', 'must', 'epoch', 'folder', 'sheet', 'readable', 'bkAt', 'bkDay', 'bkSeq', 'bkErr', 'deletedAt'];
+var SCOL = ['token', 'uid', 'epoch', 'created', 'device'];
+var LCOL = ['when', 'what', 'who', 'by'];
+var SUB = { live: '1. Live Data', read: '2. Readable Data', back: '3. Full Backups', pics: '4. Receipts' };
+var TZ = 'Asia/Kolkata', KEEP_DAYS = 30, SESSION_DAYS = 180;
 
 function props_() { return PropertiesService.getScriptProperties(); }
+function cache_() { return CacheService.getScriptCache(); }
 function child_(p, n) { var it = p.getFoldersByName(n); return it.hasNext() ? it.next() : p.createFolder(n); }
-function folder_() { return child_(child_(DriveApp.getRootFolder(), 'My Apps'), 'Money Desk'); }
+function root_() { return child_(child_(DriveApp.getRootFolder(), 'My Apps'), 'Money Desk'); }
+function day_(d) { return Utilities.formatDate(d || new Date(), TZ, 'yyyy-MM-dd'); }
+function err_(m, c) { return { userMsg: m, code: c || '' }; }
+function str_(s, n) { return String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, n); }
 
+/* ---------- small tables (every cell is plain text) ---------- */
+function prep_(sh, head) { sh.getRange(1, 1, sh.getMaxRows(), head.length).setNumberFormat('@'); sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold'); sh.setFrozenRows(1); return sh; }
+var _adm = null;
+function adm_(name) { if (!_adm) { var id = props_().getProperty('ADMIN_SHEET'); if (!id) throw err_('Money Desk is not set up yet.', 'SETUP'); _adm = SpreadsheetApp.openById(id); } return _adm.getSheetByName(name); }
+function rows_(sh, cols) { var n = sh.getLastRow() - 1; if (n < 1) return []; return sh.getRange(2, 1, n, cols.length).getValues().map(function (v, i) { var o = { _row: i + 2 }; cols.forEach(function (c, j) { o[c] = String(v[j]); }); return o; }); }
+function add_(sh, cols, o) { var r = sh.getLastRow() + 1; if (sh.getMaxRows() < r) sh.insertRowsAfter(sh.getMaxRows(), 100); sh.getRange(r, 1, 1, cols.length).setNumberFormat('@').setValues([cols.map(function (c) { return o[c] == null ? '' : String(o[c]); })]); }
+function users_() { return rows_(adm_('Users'), UCOL); }
+function userBy_(k, v) { return users_().filter(function (u) { return u[k] === v; })[0] || null; }
+function uGet_(uid) { var c = cache_().get('U:' + uid); if (c) return JSON.parse(c); var u = userBy_('id', uid); if (u) cache_().put('U:' + uid, JSON.stringify(u), 21600); return u; }
+function uSet_(uid, ch) { var u = userBy_('id', uid); if (!u) throw err_('This account was not found.'); for (var k in ch) u[k] = ch[k] == null ? '' : String(ch[k]); adm_('Users').getRange(u._row, 1, 1, UCOL.length).setNumberFormat('@').setValues([UCOL.map(function (c) { return u[c] || ''; })]); cache_().remove('U:' + uid); return u; }
+function log_(what, who, by) { add_(adm_('History'), LCOL, { when: new Date().toISOString(), what: what, who: who, by: by || '' }); }
+
+/* ---------- first run ---------- */
 function setup() {
-  var p = props_(), ss;
-  if (!p.getProperty('SHEET')) {
-    ss = SpreadsheetApp.create('Money Desk'); DriveApp.getFileById(ss.getId()).moveTo(folder_());
-    var s = ss.getSheets()[0]; s.setName('Data'); s.getRange(1, 1, s.getMaxRows(), 6).setNumberFormat('@'); s.getRange(1, 1, 1, 6).setValues([HEAD]).setFontWeight('bold'); s.setFrozenRows(1);
-    p.setProperty('SHEET', ss.getId()); p.setProperty('SEQ', '0');
+  var p = props_(), me = Session.getEffectiveUser().getEmail().toLowerCase();
+  if (!p.getProperty('ADMIN_SHEET')) {
+    var ss = SpreadsheetApp.create('Users'); DriveApp.getFileById(ss.getId()).moveTo(child_(root_(), 'Admin'));
+    ss.getSheets()[0].setName('Users'); prep_(ss.getSheetByName('Users'), UCOL); prep_(ss.insertSheet('Sessions'), SCOL); prep_(ss.insertSheet('History'), LCOL);
+    p.setProperty('ADMIN_SHEET', ss.getId());
   }
-  if (!p.getProperty('KEY')) newKey_();
+  if (!users_().some(function (u) { return u.role === 'admin'; })) { newUser_(me, me.split('@')[0], '', 'admin'); log_('Admin account made', me, 'Setup'); }
+  try { DriveApp.getFileById(ScriptApp.getScriptId()).moveTo(root_()); } catch (x) {}
+  triggers_();
+  Logger.log('DONE. Money Desk is ready. Admin email: ' + me);
+  Logger.log('Next: deploy as a web app. Then open Money Desk, choose Forgot password, and set your password with the code sent to that email.');
+}
+function triggers_() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('daily').timeBased().atHour(3).everyDays(1).create();
+  ScriptApp.newTrigger('nightly').timeBased().atHour(0).nearMinute(0).everyDays(1).inTimezone(TZ).create();
   ScriptApp.newTrigger('autoUpdate').timeBased().everyMinutes(10).create();
-  Logger.log('SYNC KEY: ' + p.getProperty('KEY')); Logger.log('Keep this key private. Anyone who has it can read your entries.');
 }
-function showKey() { Logger.log('SYNC KEY: ' + props_().getProperty('KEY')); }
-function changeKey() { newKey_(); showKey(); } // use this if a device is lost
-function newKey_() {
-  var A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', h = [], out = '';
-  while (h.length < 20) h = h.concat(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid()));
-  for (var i = 0; i < 20; i++) out += (i && i % 4 === 0 ? '-' : '') + A.charAt((h[i] + 256) % 32);
-  props_().setProperty('KEY', out);
+function newUser_(email, name, pw, role) {
+  var id = 'u' + Utilities.getUuid().replace(/-/g, '').slice(0, 14), salt = Utilities.getUuid(), f = child_(root_(), name.replace(/[\\\/:*?"|]/g, ' ') + ' (' + email + ')'), live = child_(f, SUB.live);
+  child_(f, SUB.read); child_(f, SUB.back); child_(f, SUB.pics);
+  var ss = SpreadsheetApp.create('Money Desk data'); DriveApp.getFileById(ss.getId()).moveTo(live); ss.getSheets()[0].setName('Data'); prep_(ss.getSheetByName('Data'), HEAD); prep_(ss.insertSheet('Photos'), ['id', 'file']);
+  add_(adm_('Users'), UCOL, { id: id, email: email, name: name, role: role || 'user', status: 'active', created: new Date().toISOString(), entries: 0, salt: salt, hash: pw ? hash_(pw, salt) : '', epoch: 1, folder: f.getId(), sheet: ss.getId() });
+  props_().setProperty('Q:' + id, '0'); return userBy_('id', id);
 }
+
+/* ---------- passwords, codes, sessions ----------
+   The app scrambles the password before sending it, so the real password never reaches this server. */
+function hex_(b) { return b.map(function (x) { return ('0' + ((x + 256) % 256).toString(16)).slice(-2); }).join(''); }
+function sha_(s) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8)); }
+function hash_(pw, salt) { var h = salt + pw; for (var i = 0; i < 20; i++) h = sha_(salt + h); return h; }
+function pw_(p) { if (!/^[0-9a-f]{64}$/.test(String(p))) throw err_('Enter a password.'); return p; }
+function mail_(e) { e = String(e || '').trim().toLowerCase(); if (e.length > 100 || !/^[^\s@<>"'(),;:\\]+@[^\s@<>"'(),;:\\]+\.[a-z]{2,}$/.test(e)) throw err_('Check the email address.'); return e; }
+function tries_(key, max, secs, msg) { var c = cache_(), n = Number(c.get(key) || 0); if (n >= max) throw err_(msg, 'WAIT'); c.put(key, String(n + 1), secs); }
+function code_(kind, email, name, data) {
+  tries_('W:' + email, 1, 50, 'A code was just sent. Wait a minute before asking again.'); tries_('D:' + email, 6, 21600, 'Too many codes were asked for. Try again in a few hours.'); tries_('DAY:' + day_(), 60, 21600, 'Too many codes were sent today. Try again later.');
+  if (MailApp.getRemainingDailyQuota() < 2) throw err_('The daily email limit is reached. Try again tomorrow.');
+  var n = parseInt(sha_(Utilities.getUuid() + Utilities.getUuid()).slice(0, 12), 16) % 1000000, code = ('00000' + n).slice(-6);
+  cache_().put('C:' + kind + ':' + email, JSON.stringify({ h: sha_(email + code), n: 0, d: data || null }), 900);
+  var line = kind === 'new' ? 'Use this code to finish making your account:' : 'Use this code to set a new password:';
+  MailApp.sendEmail({ to: email, name: 'Money Desk', subject: code + ' is your Money Desk code', body: 'Hello ' + (name || '') + ',\n\n' + line + '\n\n' + code + '\n\nIt works for 15 minutes. If you did not ask for it, ignore this email.\n\nMoney Desk' });
+}
+function useCode_(kind, email, code) {
+  var k = 'C:' + kind + ':' + email, c = cache_().get(k); if (!c) throw err_('This code has expired. Ask for a new one.'); c = JSON.parse(c);
+  if (++c.n > 5) { cache_().remove(k); throw err_('Too many wrong tries. Ask for a new code.'); }
+  if (c.h !== sha_(email + String(code || '').replace(/\D/g, ''))) { cache_().put(k, JSON.stringify(c), 900); throw err_('This code is not correct.'); }
+  cache_().remove(k); return c.d;
+}
+function open_(u, dev) { var t = sha_(Utilities.getUuid() + Utilities.getUuid()) + sha_(Utilities.getUuid()).slice(0, 16); add_(adm_('Sessions'), SCOL, { token: sha_(t), uid: u.id, epoch: u.epoch, created: Date.now(), device: str_(dev, 60) }); return { token: t, user: pub_(u) }; }
+function who_(token) {
+  if (!/^[0-9a-f]{80}$/.test(String(token || ''))) throw err_('Log in to continue.', 'AUTH');
+  var th = sha_(token), c = cache_().get('S:' + th), s;
+  if (c) s = JSON.parse(c); else { s = rows_(adm_('Sessions'), SCOL).filter(function (r) { return r.token === th; })[0]; if (!s || Date.now() - Number(s.created) > SESSION_DAYS * 864e5) throw err_('Log in again to continue.', 'AUTH'); cache_().put('S:' + th, JSON.stringify(s), 21600); }
+  var u = uGet_(s.uid); if (!u || u.status === 'deleted') throw err_('Log in again to continue.', 'AUTH'); if (u.status === 'blocked') throw err_('This account is blocked. Contact the admin.', 'AUTH'); if (u.epoch !== s.epoch) throw err_('Log in again to continue.', 'AUTH');
+  u._th = th; return u;
+}
+function endAll_(u) { return { epoch: Number(u.epoch || 1) + 1 }; }
+function pub_(u) { return { id: u.id, email: u.email, name: u.name, admin: u.role === 'admin', must: u.must === '1', bkAt: Number(u.bkAt) || 0, bkErr: u.bkErr, created: u.created }; }
+function openNow_() { return props_().getProperty('OPEN') !== '0'; }
+function cap_() { return Number(props_().getProperty('CAP') || 50); }
+
+var OPEN_FN = {
+  status: function () { return { open: openNow_(), v: APP_VERSION, ready: !!props_().getProperty('ADMIN_SHEET') }; },
+  signup: function (a) {
+    var e = mail_(a.email), n = str_(a.name, 60), us = users_(); if (!n) throw err_('Enter your name.'); pw_(a.pw);
+    if (us.some(function (u) { return u.email === e; })) throw err_('This email already has an account. Log in, or use Forgot password.');
+    if (!openNow_()) throw err_('New accounts are closed right now. Contact the admin.'); if (us.length >= cap_()) throw err_('Money Desk is full right now. Contact the admin.');
+    code_('new', e, n, { name: n, pw: a.pw }); return { ok: 1 };
+  },
+  verify: function (a) {
+    var e = mail_(a.email), d = useCode_('new', e, a.code); if (userBy_('email', e)) throw err_('This email already has an account. Log in.'); if (!openNow_() || users_().length >= cap_()) throw err_('New accounts are closed right now.');
+    var u = newUser_(e, d.name, d.pw); log_('Account made', e, e); return open_(u, a.dev);
+  },
+  login: function (a) {
+    var e = mail_(a.email), k = 'F:' + e, u = userBy_('email', e); if (Number(cache_().get(k) || 0) >= 6) throw err_('Too many wrong tries. Wait 15 minutes, or use Forgot password.', 'WAIT');
+    if (u && !u.hash) throw err_('Choose Forgot password to set your password first.', 'FIRST');
+    if (!u || u.hash !== hash_(pw_(a.pw), u.salt)) { cache_().put(k, String(Number(cache_().get(k) || 0) + 1), 900); throw err_('The email or password is not correct.'); }
+    if (u.status === 'blocked') throw err_('This account is blocked. Contact the admin.'); if (u.status === 'deleted') throw err_('This account was deleted. Contact the admin within 30 days to bring it back.');
+    cache_().remove(k); return open_(u, a.dev);
+  },
+  forgot: function (a) { var e = mail_(a.email), u = userBy_('email', e); if (u && u.status === 'active') code_('pw', e, u.name); else tries_('W:' + e, 1, 50, 'A code was just sent. Wait a minute before asking again.'); return { ok: 1 }; },
+  reset: function (a) { var e = mail_(a.email); pw_(a.pw); useCode_('pw', e, a.code); var u = userBy_('email', e); if (!u || u.status !== 'active') throw err_('This account cannot be used.'); var c = endAll_(u); c.salt = Utilities.getUuid(); c.hash = hash_(a.pw, c.salt); c.must = ''; u = uSet_(u.id, c); cache_().remove('F:' + e); log_('Password reset by email', e, e); return open_(u, a.dev); }
+};
+var USER_FN = {
+  sync: function (a, u) { var r = sync_(a, u); r.me = pub_(u); return r; },
+  photoPut: photoPut_, photoGet: photoGet_,
+  changePw: function (a, u) { tries_('P:' + u.id, 8, 900, 'Too many tries. Wait 15 minutes.'); if (u.hash !== hash_(pw_(a.old), u.salt)) throw err_('The current password is not correct.'); var c = endAll_(u); c.salt = Utilities.getUuid(); c.hash = hash_(pw_(a.pw), c.salt); c.must = ''; log_('Password changed', u.email, u.email); return open_(uSet_(u.id, c), a.dev); },
+  rename: function (a, u) { var n = str_(a.name, 60); if (!n) throw err_('Enter your name.'); return pub_(uSet_(u.id, { name: n })); },
+  logout: function (a, u) { var sh = adm_('Sessions'); rows_(sh, SCOL).filter(function (s) { return s.token === u._th; }).forEach(function (s) { sh.deleteRow(s._row); }); cache_().remove('S:' + u._th); return { ok: 1 }; },
+  logoutAll: function (a, u) { uSet_(u.id, endAll_(u)); log_('Logged out everywhere', u.email, u.email); return { ok: 1 }; },
+  backups: function (a, u) { var out = [], it = child_(DriveApp.getFolderById(u.folder), SUB.back).getFiles(); while (it.hasNext()) { var f = it.next(); out.push({ id: f.getId(), name: f.getName() }); } return out.sort(function (x, y) { return stamp_(y.name) < stamp_(x.name) ? -1 : 1; }).slice(0, 100); },
+  backupNow: function (a, u) { tries_('B:' + u.id, 3, 600, 'A backup was made a moment ago. Try again in 10 minutes.'); backupUser_(u, true); return pub_(uGet_(u.id)); },
+  restore: restore_,
+  delMe: function (a, u) { if (u.role === 'admin') throw err_('The admin account cannot be deleted.'); if (u.hash !== hash_(pw_(a.pw), u.salt)) throw err_('The password is not correct.'); del_(u, u.email); return { ok: 1 }; }
+};
+var ADMIN_FN = {
+  aList: function () { return { open: openNow_(), cap: cap_(), v: APP_VERSION, folder: root_().getUrl(), users: users_().map(function (u) { return { id: u.id, email: u.email, name: u.name, admin: u.role === 'admin', status: u.status, created: u.created, lastUsed: u.lastUsed, entries: Number(u.entries) || 0, bkAt: Number(u.bkAt) || 0, bkErr: u.bkErr, deletedAt: Number(u.deletedAt) || 0, first: !u.hash }; }), log: rows_(adm_('History'), LCOL).slice(-100).reverse().map(function (l) { return { when: l.when, what: l.what, who: l.who, by: l.by }; }) }; },
+  aSet: function (a, me) { if ('open' in a) { props_().setProperty('OPEN', a.open ? '1' : '0'); log_(a.open ? 'New accounts opened' : 'New accounts closed', '', me.email); } if ('cap' in a) { var n = Math.round(Number(a.cap)); if (!(n >= 1 && n <= 500)) throw err_('Enter a number from 1 to 500.'); props_().setProperty('CAP', String(n)); log_('Account limit set to ' + n, '', me.email); } return { ok: 1 }; },
+  aCode: function (a, me) { var u = target_(a.id); if (u.status !== 'active') throw err_('This account is not active.'); code_('pw', u.email, u.name); log_('Reset code sent', u.email, me.email); return { ok: 1 }; },
+  aTemp: function (a, me) { var u = target_(a.id), c = endAll_(u); c.salt = Utilities.getUuid(); c.hash = hash_(pw_(a.pw), c.salt); c.must = '1'; uSet_(u.id, c); cache_().remove('F:' + u.email); log_('Temporary password set', u.email, me.email); return { ok: 1 }; },
+  aBlock: function (a, me) { var u = target_(a.id); if (u.status === 'deleted') throw err_('This account is deleted.'); uSet_(u.id, a.on ? { status: 'blocked' } : { status: 'active' }); log_(a.on ? 'Blocked' : 'Unblocked', u.email, me.email); return { ok: 1 }; },
+  aOut: function (a, me) { var u = target_(a.id); uSet_(u.id, endAll_(u)); log_('Logged out everywhere', u.email, me.email); return { ok: 1 }; },
+  aDel: function (a, me) { del_(target_(a.id), me.email); return { ok: 1 }; },
+  aBack: function (a, me) { var u = target_(a.id); if (u.status !== 'deleted') throw err_('This account is not deleted.'); uSet_(u.id, { status: 'active', deletedAt: '' }); log_('Account brought back', u.email, me.email); return { ok: 1 }; }
+};
+// The admin account is never blocked, deleted or given a temporary password, whoever asks
+function target_(id) { var u = userBy_('id', String(id)); if (!u) throw err_('This account was not found.'); if (u.role === 'admin') throw err_('The admin account is protected.'); return u; }
+function del_(u, by) { if (u.role === 'admin') throw err_('The admin account cannot be deleted.'); var c = endAll_(u); c.status = 'deleted'; c.deletedAt = Date.now(); uSet_(u.id, c); log_('Account deleted, kept for 30 days', u.email, by); }
 
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return json_({ ok: true, info: 'Money Desk backend ' + APP_VERSION }); }
+var NOLOCK = { status: 1, photoGet: 1, aList: 1, backups: 1 };
 function doPost(e) {
-  var lock = null;
+  var lock = null; _adm = null;
   try {
-    var q = JSON.parse((e && e.postData && e.postData.contents) || '{}'), key = props_().getProperty('KEY');
-    if (!key) return json_({ e: 'Run setup in Apps Script first.', c: 'SETUP' });
-    if (String(q.key || '') !== key) { Utilities.sleep(400); return json_({ e: 'The sync key is not correct.', c: 'KEY' }); }
-    if (q.fn === 'ping') return json_({ r: { v: APP_VERSION } });
-    if (q.fn === 'photoGet') return json_({ r: photoGet_(q.arg || {}) });
-    if (q.fn !== 'sync' && q.fn !== 'photoPut') return json_({ e: 'Unknown action.' });
-    lock = LockService.getScriptLock(); if (!lock.tryLock(25000)) { lock = null; return json_({ e: 'The server is busy. It will try again by itself.' }); }
-    return json_({ r: q.fn === 'sync' ? sync_(q.arg || {}) : photoPut_(q.arg || {}) });
-  } catch (x) { console.error(x && x.stack || x); return json_({ e: typeof x === 'string' ? x : 'Something went wrong on the server.' }); }
+    var q = JSON.parse((e && e.postData && e.postData.contents) || '{}'), fn = String(q.fn), a = q.arg && typeof q.arg === 'object' ? q.arg : {}, u = null, f;
+    if (OPEN_FN.hasOwnProperty(fn)) f = OPEN_FN[fn];
+    else if (USER_FN.hasOwnProperty(fn) || ADMIN_FN.hasOwnProperty(fn)) {
+      u = who_(q.token); if (u.must === '1' && fn !== 'changePw' && fn !== 'logout') throw err_('Choose a new password first.', 'MUST');
+      if (ADMIN_FN.hasOwnProperty(fn)) { if (u.role !== 'admin') throw err_('Only the admin can do this.'); f = ADMIN_FN[fn]; } else f = USER_FN[fn];
+      if (fn === 'sync' && !(a.recs || []).length && Number(a.since || 0) === seq_(u)) return json_({ r: { seq: seq_(u), recs: [], me: pub_(u) } });
+    } else return json_({ e: 'Unknown action.' });
+    if (!NOLOCK[fn]) { lock = LockService.getScriptLock(); if (!lock.tryLock(25000)) { lock = null; throw err_('The server is busy. Try again in a moment.'); } }
+    return json_({ r: f(a, u) });
+  } catch (x) { if (x && x.userMsg) return json_({ e: x.userMsg, c: x.code }); console.error(x && x.stack || x); return json_({ e: 'Something went wrong on the server.' }); }
   finally { if (lock) lock.releaseLock(); }
 }
 
-// Takes changed records, keeps the newest of each, and returns everything that changed since the caller's last sync.
-function sync_(a) {
-  var p = props_(), seq = Number(p.getProperty('SEQ') || 0), since = Number(a.since || 0), recs = (a.recs || []).slice(0, 500);
-  if (since > seq) since = 0;
+/* ---------- sync: the newest change to each record wins ---------- */
+function seq_(u) { return Number(props_().getProperty('Q:' + u.id) || 0); }
+function data_(u) { return SpreadsheetApp.openById(u.sheet).getSheetByName('Data'); }
+function sync_(a, u) {
+  var seq = seq_(u), since = Number(a.since || 0), recs = (a.recs || []).slice(0, 500); if (since > seq) since = 0;
   if (!recs.length && since === seq) return { seq: seq, recs: [] };
-  var sh = SpreadsheetApp.openById(p.getProperty('SHEET')).getSheetByName('Data'), n = sh.getLastRow() - 1, rows = n > 0 ? sh.getRange(2, 1, n, 6).getValues() : [];
-  var at = {}, add = [], dirty = {}, i, r;
-  for (i = 0; i < rows.length; i++) at[rows[i][0]] = i;
+  var sh = data_(u), rows = raw_(sh), n = rows.length, was = seq; seq = store_(sh, rows, recs, seq); if (seq !== was) props_().setProperty('Q:' + u.id, String(seq));
+  if (!cache_().get('L:' + u.id)) { cache_().put('L:' + u.id, '1', 3600); uSet_(u.id, { lastUsed: new Date().toISOString(), entries: count_(rows) }); }
+  var out = rows.filter(function (v) { return Number(v[4]) > since; }); out.sort(function (x, y) { return x[4] - y[4]; }); var more = out.length > 2000; if (more) out = out.slice(0, 2000);
+  return { seq: more ? Number(out[out.length - 1][4]) : seq, more: more, recs: out.map(rec_) };
+}
+function raw_(sh) { var n = sh.getLastRow() - 1; return n > 0 ? sh.getRange(2, 1, n, 6).getValues() : []; }
+function rec_(v) { return { id: String(v[0]), t: String(v[1]), u: Number(v[2]), x: String(v[3]) === '1' ? 1 : 0, d: JSON.parse(v[5] || '{}') }; }
+function count_(rows) { return rows.filter(function (v) { return v[1] === 'tx' && String(v[3]) !== '1'; }).length; }
+function store_(sh, rows, recs, seq) {
+  var n = rows.length, at = {}, add = [], dirty = {}, i, r; for (i = 0; i < n; i++) at[rows[i][0]] = i;
   for (i = 0; i < recs.length; i++) {
     r = recs[i]; if (!r || !/^[\w-]{1,120}$/.test(r.id) || TYPES.indexOf(r.t) < 0 || !(r.u > 0)) continue;
-    var js = JSON.stringify(r.d || {}); if (js.length > 45000) throw 'One entry is too long to save. Shorten its description.';
+    var js = JSON.stringify(r.d || {}); if (js.length > 45000) throw err_('One entry is too long to save. Shorten its description.');
     var k = at[r.id], v = [r.id, r.t, String(Math.min(r.u, Date.now() + 864e5)), r.x ? '1' : '0', '', js];
     if (k === undefined) { v[4] = String(++seq); at[r.id] = rows.length; rows.push(v); add.push(v); }
     else if (r.u > Number(rows[k][2])) { v[4] = String(++seq); rows[k] = v; if (k < n) dirty[k] = 1; else add[k - n] = v; }
@@ -67,34 +191,86 @@ function sync_(a) {
   var ks = Object.keys(dirty).map(Number).sort(function (x, y) { return x - y; });
   for (i = 0; i < ks.length;) { var j = i; while (j + 1 < ks.length && ks[j + 1] === ks[j] + 1) j++; sh.getRange(ks[i] + 2, 1, j - i + 1, 6).setNumberFormat('@').setValues(rows.slice(ks[i], ks[j] + 1)); i = j + 1; }
   if (add.length) { if (sh.getMaxRows() < n + 1 + add.length) sh.insertRowsAfter(sh.getMaxRows(), add.length + 500); sh.getRange(n + 2, 1, add.length, 6).setNumberFormat('@').setValues(add); }
-  SpreadsheetApp.flush(); p.setProperty('SEQ', String(seq));
-  var out = []; for (i = 0; i < rows.length; i++) if (Number(rows[i][4]) > since) out.push(rows[i]);
-  out.sort(function (x, y) { return x[4] - y[4]; }); var more = out.length > 2000; if (more) out = out.slice(0, 2000);
-  return { seq: more ? Number(out[out.length - 1][4]) : seq, more: more, recs: out.map(function (v) { return { id: v[0], t: v[1], u: Number(v[2]), x: v[3] === '1' || v[3] === 1 ? 1 : 0, d: JSON.parse(v[5] || '{}') }; }) };
+  SpreadsheetApp.flush(); return seq;
 }
 
-function photoPut_(a) {
-  if (!/^[\w-]{4,60}$/.test(a.id)) throw 'Bad photo.'; var m = String(a.data || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/); if (!m) throw 'Bad photo.';
-  var f = child_(folder_(), 'Receipts'), name = a.id + '.jpg'; if (!f.getFilesByName(name).hasNext()) f.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], name)); return { ok: 1 };
+/* ---------- receipt photos, kept by year and month ---------- */
+function photoPut_(a, u) {
+  if (!/^[\w-]{4,60}$/.test(a.id)) throw err_('Bad photo.'); var m = String(a.data || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/); if (!m) throw err_('Bad photo.');
+  var ix = SpreadsheetApp.openById(u.sheet).getSheetByName('Photos'), C = ['id', 'file']; if (rows_(ix, C).some(function (r) { return r.id === a.id; })) return { ok: 1 };
+  var d = /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : day_(), f = child_(child_(child_(DriveApp.getFolderById(u.folder), SUB.pics), d.slice(0, 4)), d.slice(0, 7));
+  add_(ix, C, { id: a.id, file: f.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], d + ' ' + a.id + '.jpg')).getId() }); return { ok: 1 };
 }
-function photoGet_(a) {
-  if (!/^[\w-]{4,60}$/.test(a.id)) throw 'Bad photo.'; var it = child_(folder_(), 'Receipts').getFilesByName(a.id + '.jpg'); if (!it.hasNext()) return { data: null };
-  var b = it.next().getBlob(); return { data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
+function photoGet_(a, u) { var r = rows_(SpreadsheetApp.openById(u.sheet).getSheetByName('Photos'), ['id', 'file']).filter(function (r) { return r.id === a.id; })[0]; if (!r) return { data: null }; var b = DriveApp.getFileById(r.file).getBlob(); return { data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
+
+/* ---------- midnight: readable copy and full copy for everyone ---------- */
+function nightly() {
+  var t0 = Date.now(), today = day_(), left = false; _adm = null;
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'nightlyMore') ScriptApp.deleteTrigger(t); });
+  users_().forEach(function (u) {
+    if (left) return; if (Date.now() - t0 > 240000) { left = true; return; }
+    if (u.status === 'deleted') { if (Number(u.deletedAt) && Date.now() - Number(u.deletedAt) > 30 * 864e5 && u.role !== 'admin') purge_(u); return; }
+    if (u.bkDay === today) return;
+    var lock = LockService.getScriptLock(); lock.tryLock(20000);
+    try { backupUser_(u, false); } catch (x) { console.error('Backup ' + u.id + ': ' + (x && x.stack || JSON.stringify(x))); uSet_(u.id, { bkDay: today, bkErr: 'Last night\'s backup did not finish.' }); } finally { lock.releaseLock(); }
+  });
+  if (left) { ScriptApp.newTrigger('nightlyMore').timeBased().after(60000).create(); return; }
+  var sh = adm_('Sessions'), old = rows_(sh, SCOL).filter(function (s) { return Date.now() - Number(s.created) > SESSION_DAYS * 864e5; }).reverse(); old.forEach(function (s) { sh.deleteRow(s._row); });
+}
+function nightlyMore() { nightly(); }
+function backupUser_(u, force) {
+  var seq = seq_(u), today = day_(), ch = { bkDay: today, bkAt: Date.now(), bkErr: '', bkSeq: seq };
+  if (force || String(u.bkSeq) !== String(seq)) {
+    var f = DriveApp.getFolderById(u.folder), rows = raw_(data_(u)); ch.entries = count_(rows); ch.readable = readable_(u, f, rows);
+    var b = child_(f, SUB.back), name = 'Full backup ' + today, same = b.getFilesByName(name); while (same.hasNext()) same.next().setTrashed(true);
+    DriveApp.getFileById(u.sheet).makeCopy(name, b); prune_(b);
+  }
+  uSet_(u.id, ch);
+}
+function stamp_(n) { return (String(n).match(/\d{4}-\d{2}-\d{2}( \d{4})?/) || [''])[0]; }
+// Keeps 30 days, and the first copy of every month for good
+function prune_(b) {
+  var fs = [], it = b.getFiles(), cut = day_(new Date(Date.now() - KEEP_DAYS * 864e5)), first = {}; while (it.hasNext()) fs.push(it.next());
+  fs.sort(function (x, y) { return stamp_(x.getName()) < stamp_(y.getName()) ? -1 : 1; });
+  fs.forEach(function (f) { var s = stamp_(f.getName()); if (!s) return; var m = s.slice(0, 7), keep = !first[m] && /^Full backup/.test(f.getName()); if (keep) first[m] = 1; if (s.slice(0, 10) < cut && !keep) f.setTrashed(true); });
+}
+function purge_(u) { try { DriveApp.getFolderById(u.folder).setTrashed(true); } catch (x) {} adm_('Users').deleteRow(userBy_('id', u.id)._row); cache_().remove('U:' + u.id); props_().deleteProperty('Q:' + u.id); log_('Account removed after 30 days', u.email, 'Money Desk'); }
+function restore_(a, u) {
+  var file = DriveApp.getFileById(String(a.id)), ps = file.getParents(), mine = child_(DriveApp.getFolderById(u.folder), SUB.back), ok = false; while (ps.hasNext()) if (ps.next().getId() === mine.getId()) ok = true; if (!ok) throw err_('This backup was not found.');
+  var old = raw_(SpreadsheetApp.openById(file.getId()).getSheetByName('Data')).map(rec_), sh = data_(u), rows = raw_(sh), has = {}, now = {}, out = [], t = Date.now();
+  DriveApp.getFileById(u.sheet).makeCopy('Before restore ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HHmm'), mine);
+  rows.forEach(function (v) { now[v[0]] = Number(v[2]); }); old.forEach(function (r) { has[r.id] = 1; r.u = Math.max(t, (now[r.id] || 0) + 1); out.push(r); });
+  rows.forEach(function (v) { if (!has[v[0]] && String(v[3]) !== '1') { var r = rec_(v); r.x = 1; r.u = Math.max(t, r.u + 1); out.push(r); } });
+  props_().setProperty('Q:' + u.id, String(store_(sh, rows, out, seq_(u)))); log_('Backup restored', u.email, u.email); return { entries: count_(raw_(sh)) };
 }
 
-// Every night: a readable list of entries, and a dated copy of the sheet (the last 14 are kept).
-function daily() {
-  var ss = SpreadsheetApp.openById(props_().getProperty('SHEET')), sh = ss.getSheetByName('Data'), n = sh.getLastRow() - 1, N = {}, tx = [], K = { 'in': 'Income', ex: 'Expense', tr: 'Transfer', adj: 'Balance' };
-  if (n > 0) sh.getRange(2, 1, n, 6).getValues().forEach(function (v) { var d = JSON.parse(v[5] || '{}'); if (d.name) N[v[0]] = d.name; if (v[1] === 'tx' && String(v[3]) !== '1') tx.push(d); });
-  tx.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
-  var safe = function (s) { s = String(s || ''); return /^[=+\-@]/.test(s) ? "'" + s : s; };
-  var rows = [['Date', 'Type', 'Amount', 'Account', 'Category or To', 'Note', 'Client', 'Description']].concat(tx.map(function (d) { return [d.date, K[d.k] || '', d.a / 100, safe(N[d.acc]), safe(N[d.k === 'tr' ? d.to : d.cat]), safe(d.note), safe(d.client), safe(d.desc)]; }));
-  var e = ss.getSheetByName('Entries') || ss.insertSheet('Entries', 0); e.clearContents(); if (e.getMaxRows() < rows.length) e.insertRowsAfter(e.getMaxRows(), rows.length - e.getMaxRows()); e.getRange(1, 1, rows.length, 8).setValues(rows); e.getRange(1, 1, 1, 8).setFontWeight('bold'); e.setFrozenRows(1);
-  var b = child_(folder_(), 'Backups'); DriveApp.getFileById(ss.getId()).makeCopy('Money Desk ' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd'), b);
-  var fs = [], it = b.getFiles(); while (it.hasNext()) fs.push(it.next()); fs.filter(function (f) { return /^Money Desk \d{4}-/.test(f.getName()); }).sort(function (x, y) { return y.getName() < x.getName() ? -1 : 1; }).slice(14).forEach(function (f) { f.setTrashed(true); });
+function readable_(u, f, rows) {
+  var R = {}, by = {}; TYPES.forEach(function (t) { by[t] = []; }); rows.forEach(function (v) { var r = rec_(v); r.d.id = r.id; r.d._x = r.x; R[r.id] = r.d; if (!r.x && by[r.t]) by[r.t].push(r.d); });
+  var set = R.settings && !R.settings._x ? R.settings : {}, ms = set.monthStart || 1, lump = set.cardMode === 'lump', nm = function (id) { return (R[id] || {}).name || ''; }, safe = function (s) { s = String(s == null ? '' : s); return /^[=+\-@\t]/.test(s) ? "'" + s : s; }, kind = function (id) { return (R[(R[id] || {}).grp] || {}).kind || ''; }, K = { 'in': 'Income', ex: 'Expense', tr: 'Transfer', adj: 'Balance' }, rs = function (p) { return Math.round(p || 0) / 100; };
+  var real = function (id) { var a = R[id] || {}; return a.link && kind(id) === 'debit' && R[a.link] && !R[a.link]._x ? a.link : id; };
+  var dim = function (y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }, mon = function (d) { var y = +d.slice(0, 4), m = +d.slice(5, 7); if (+d.slice(8, 10) < Math.min(ms, dim(y, m))) { m--; if (!m) { m = 12; y--; } } return y + '-' + ('0' + m).slice(-2); };
+  var flows = function (x) { var o = [], c = lump && kind(x.acc) === 'card'; if (x.k === 'ex' && !c) o.push(['ex', x.a, x.cat]); if (x.k === 'in' && !c) o.push(['in', x.a, x.cat]); if (x.k === 'tr') { var p = R[x.acc] || {}, q = R[x.to] || {}; if (lump && kind(x.to) === 'card' && kind(x.acc) !== 'card') o.push(['ex', x.a, '_card']); else if (q.asExp && !p.asExp) o.push(['ex', x.a, x.to]); else if (p.asExp && !q.asExp) o.push(['in', x.a, x.acc]); if (x.fee) o.push(['ex', x.fee, '_fee']); } return o; };
+  var root = function (id) { if (id === '_card') return 'Card payment'; if (id === '_fee') return 'Transfer fees'; var c = R[id]; if (!c) return 'No category'; return c.par && R[c.par] ? R[c.par].name : c.name; }, work = function (x) { return (x.k === 'in' || x.k === 'ex') && (x.wk === undefined ? !!(R[x.cat] || {}).wk : !!x.wk); };
+  var tx = by.tx.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (b.c || 0) - (a.c || 0); }), today = day_(), bal = {}, M = {}, MC = {}, W = {};
+  tx.forEach(function (x) {
+    if (x.date <= today) { var A = real(x.acc); if (x.k === 'in' || x.k === 'adj') bal[A] = (bal[A] || 0) + x.a; if (x.k === 'ex') bal[A] = (bal[A] || 0) - x.a; if (x.k === 'tr') { bal[A] = (bal[A] || 0) - x.a - (x.fee || 0); var B = real(x.to); bal[B] = (bal[B] || 0) + x.a; } }
+    var m = mon(x.date); flows(x).forEach(function (v) { var o = M[m] = M[m] || { 'in': 0, ex: 0 }; o[v[0]] += v[1]; if (v[0] === 'ex') { var k = m + '|' + root(v[2]); MC[k] = (MC[k] || 0) + v[1]; } if (work(x)) { var w = m + '|' + (x.client || 'No client'); W[w] = W[w] || { 'in': 0, ex: 0 }; W[w][v[0]] += v[1]; } });
+  });
+  var months = Object.keys(M).sort().reverse(), tabs = [
+    ['Entries', ['Date', 'Type', 'Amount', 'Account', 'Category or To', 'Note', 'Client', 'Work', 'Tags', 'Description', 'Fee'], tx.map(function (x) { return [x.date, K[x.k] || '', rs(x.a), safe(nm(x.acc)), safe(x.k === 'tr' ? nm(x.to) : x.k === 'adj' ? '' : ((R[x.cat] || {}).par ? root(x.cat) + ' / ' : '') + (nm(x.cat) || 'No category')), safe(x.note), safe(x.client), work(x) ? 'Work' : '', safe((x.tags || []).map(nm).filter(String).join(', ')), safe(x.desc), x.fee ? rs(x.fee) : '']; })],
+    ['Accounts', ['Account', 'Group', 'Balance'], by.acc.filter(function (a) { return kind(a.id) !== 'person' && real(a.id) === a.id; }).map(function (a) { return [safe(a.name), safe(nm(a.grp)), rs(bal[a.id])]; })],
+    ['Lending', ['Person', 'Status', 'Amount', 'Description'], by.acc.filter(function (a) { return kind(a.id) === 'person'; }).map(function (a) { var b = bal[a.id] || 0; return [safe(a.name), b > 0 ? 'Owes you' : b < 0 ? 'You owe' : 'Settled', rs(Math.abs(b)), safe(a.desc)]; })],
+    ['Work & Clients', ['Month', 'Client', 'Income', 'Costs', 'Profit'], Object.keys(W).sort().reverse().map(function (k) { var p = k.split('|'), w = W[k]; return [p[0], safe(p.slice(1).join('|')), rs(w['in']), rs(w.ex), rs(w['in'] - w.ex)]; })],
+    ['Budget', ['Month', 'Category', 'Budget', 'Spent', 'Left'], [].concat.apply([], months.slice(0, 12).map(function (m) { return by.bud.map(function (b) { var g = b.by && b.by[m] !== undefined ? b.by[m] : b.a || 0, all = b.cat === 'all', s = all ? M[m].ex : MC[m + '|' + root(b.cat)] || 0; return [m, all ? 'Total' : safe(root(b.cat)), rs(g), rs(s), rs(g - s)]; }).filter(function (r) { return r[2]; }); }))],
+    ['Monthly Summary', ['Month', 'Income', 'Expenses', 'Total', 'Biggest expense'], months.map(function (m) { var top = Object.keys(MC).filter(function (k) { return k.indexOf(m + '|') === 0; }).sort(function (x, y) { return MC[y] - MC[x]; })[0]; return [m, rs(M[m]['in']), rs(M[m].ex), rs(M[m]['in'] - M[m].ex), top ? safe(top.slice(8)) + ' (' + rs(MC[top]) + ')' : '']; })]
+  ];
+  var ss = null, dir = child_(f, SUB.read); if (u.readable) { try { if (!DriveApp.getFileById(u.readable).isTrashed()) ss = SpreadsheetApp.openById(u.readable); } catch (x) {} }
+  if (!ss) { ss = SpreadsheetApp.create('Money Desk readable copy'); DriveApp.getFileById(ss.getId()).moveTo(dir); ss.getSheets()[0].setName('Entries'); }
+  tabs.forEach(function (t) { var sh = ss.getSheetByName(t[0]) || ss.insertSheet(t[0]), all = [t[1]].concat(t[2]); sh.clearContents(); if (sh.getMaxRows() < all.length) sh.insertRowsAfter(sh.getMaxRows(), all.length - sh.getMaxRows()); sh.getRange(1, 1, all.length, t[1].length).setValues(all); sh.getRange(1, 1, 1, t[1].length).setFontWeight('bold'); sh.setFrozenRows(1); });
+  return ss.getId();
 }
 
-// Same self-update as OSOA Desk: when GitHub has a newer version, this project replaces its own code and moves the live web app to it.
+/* ---------- self update, same as OSOA Desk ---------- */
 function verNum_(v) { return String(v || '0').split('.').reduce(function (a, x) { return a * 1000 + (parseInt(x, 10) || 0); }, 0); }
 function autoApi_(method, path, body) {
   var o = { method: method, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }; if (body) { o.contentType = 'application/json'; o.payload = JSON.stringify(body); }
