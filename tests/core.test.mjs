@@ -146,3 +146,10 @@ test('an entry dated ahead counts from its own day', () => {
   const t = now => C.totals(S, C.soFar(S, '2027-01-01', '2027-01-31', now)).ex; assert.deepEqual([t('2027-01-01'), t('2027-01-22'), t('2027-01-23'), t('2027-03-01')], [2000, 2000, 450100, 450100]);
   assert.equal(C.soFar(S, '2027-02-01', '2027-02-28', '2027-01-01').length, 0); assert.equal(C.inRange(S, '2027-01-01', '2027-01-31').length, 2);
 });
+
+test('savings + income - spending = total, and owed money is not free', () => {
+  const S = mk(); C.put(S, { id: 'pg', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'Anil' } }); const now = '2027-02-10', line = (to, from) => C.monthLine(S, to, C.totals(S, C.soFar(S, from, to, now)), now);
+  S.tx({ k: 'adj', a: 100000, acc: 'acc_bank', date: '2027-01-01' }); S.tx({ k: 'ex', a: 20000, acc: 'acc_bank', cat: 'cat_ex0', date: '2027-01-05' }); S.tx({ k: 'in', a: 50000, acc: 'acc_bank', cat: 'cat_in0', date: '2027-02-03' }); S.tx({ k: 'ex', a: 7000, acc: 'acc_card', cat: 'cat_ex0', date: '2027-02-04' }); S.tx({ k: 'ex', a: 900, acc: 'acc_bank', cat: 'cat_ex0', date: '2027-02-20' });
+  assert.deepEqual(line('2027-01-31', '2027-01-01'), { save: 100000, in: 0, ex: 20000, total: 80000 }); assert.deepEqual(line('2027-02-28', '2027-02-01'), { save: 80000, in: 50000, ex: 7000, total: 123000 }); assert.equal(line('2027-02-28', '2027-02-01').total, C.worth(S, now).total);
+  S.tx({ k: 'tr', a: 15000, acc: 'pg', to: 'acc_bank', date: '2027-01-31' }); assert.equal(line('2027-02-28', '2027-02-01').total, 123000); const f = C.freeMoney(S, now); assert.deepEqual([f.have, f.bills, f.owed, f.free], [145000, 7000, 15000, 123000]);
+});

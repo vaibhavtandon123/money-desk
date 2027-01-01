@@ -1,5 +1,6 @@
 // What changed in each version. p = for everyone, a = shown only to the admin. Newest first.
 export const NEWS = [
+  { v: '1.11.0', d: '1 Jan 2027', s: 'Savings on top of the month', p: ['The top line is now Savings, Income, Exp. and Total. Total is the money you really have, the same as in Accounts', 'Free to spend also keeps aside what you owe people'] },
   { v: '1.10.1', d: '1 Jan 2027', s: 'Entries dated ahead wait for their day', p: ['An entry with a later date is not in Daily, and not in the totals, Stats or Budget, until that day. Calendar shows it already', 'The top strip on iPhone should not turn dark after a popup'] },
   { v: '1.10.0', d: '1 Jan 2027', s: 'Free to spend', p: ['Accounts now shows how much of your money is free, after keeping aside what your card bills will need', 'Tap it to see each card, and how much of it you spent for someone else'] },
   { v: '1.9.0', d: '1 Jan 2027', s: 'One icon family for every category', p: ['Categories have line icons in one colour instead of emojis, everywhere in the app', 'Adding or editing a category: pick an icon from the same family', 'Refundable is now below the description, next to Work and Tag'] },

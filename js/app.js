@@ -9,7 +9,7 @@ import { gate } from './auth.js';
 import './dep.js'; import './subs.js'; import { collect } from './emi.js'; import { comingUp } from './soon.js'; import { freeRow, freeSide } from './free.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.10.1';
+export const VERSION = '1.11.0';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -37,6 +37,7 @@ export function dayList(txs, sel) {
 }
 const limLine = id => { const l = C.cardLimit(S, id); return l ? `<span class="sm el lt ${l.lv}" style="display:block">${l.left < 0 ? `Over the limit by ${esc(money(-l.left))}` : `${esc(money(l.left))} available`}</span>` : ''; };
 export const limBar = id => { const l = C.cardLimit(S, id); return l ? `<div class="kv" style="border-top:1px solid var(--ln);margin-top:8px;padding-top:12px">${l.left < 0 ? 'Over the limit by' : 'Available limit'}<b class="lt ${l.lv}">${M(Math.abs(l.left))}</b></div><div class="lim ${l.lv}" role="img" aria-label="${Math.round(l.pc)}% of the limit used"><i style="width:${Math.min(100, l.pc)}%"></i></div><div class="kv sm"><span>${esc(money(l.used))} of ${esc(money(l.limit))} used</span><span>${l.pc > 0 && l.pc < 1 ? '<1' : Math.round(l.pc)}%</span></div>${l.held ? `<div class="kv sm" style="padding-top:0"><span>${esc(money(l.held))} of this is EMIs still to come</span></div>` : ''}` : ''; };
+export const monthBar = l => `<div class="tot four">${[['Savings', l.save, ''], ['Income', l.in, 'in'], ['Exp.', l.ex, 'ex'], ['Total', l.total, '']].map(([n, v, c]) => `<div>${n}<b class="num ${c}">${esc(money(v, false))}</b></div>`).join('')}</div>`;
 export const totBar = (t, l = ['Income', 'Exp.', 'Total']) => `<div class="tot"><div>${l[0]}<b class="num in">${esc(money(t.in, false))}</b></div><div>${l[1]}<b class="num ex">${esc(money(t.ex, false))}</b></div><div>${l[2]}<b class="num">${esc(money(t.net, false))}</b></div></div>`;
 export const monNav = (label, a = 'mon') => `<div class="mon">${ib('left', a, 'Previous', -1)}<button class="lab" data-a="pickMon">${esc(label)}</button>${ib('right', a, 'Next', 1)}</div>`;
 export const segs = (a, cur, list) => `<div class="seg" role="tablist">${list.map(([v, l]) => `<button role="tab" data-a="${a}" data-v="${v}" aria-selected="${v === cur}">${l}</button>`).join('')}</div>`;
@@ -79,7 +80,7 @@ const V = {
     if (yearly) body = months(yr);
     if (ui.sub === 'sum') body = summary(r, txs, t) ;
     if (ui.sub === 'memo') { const ms = C.live(S, 'memo').filter(m => m.pin || (m.date >= r.from && m.date <= r.to)).sort((a, b) => (b.pin || 0) - (a.pin || 0) || (a.date < b.date ? 1 : -1)); body = ms.length ? ms.map(m => `<button class="row" data-a="memo" data-v="${m.id}"><span class="dot" style="background:${esc(m.color || 'var(--t3)')}"></span><span class="grow"><span class="el" style="display:block">${esc(m.title || 'Untitled')}</span><span class="sm mut el" style="display:block">${dm(m.date)} · ${esc(m.body)}</span></span>${m.pin ? ico('pin') : ''}</button>`).join('') : U.empty('No notes this month', 'edit'); }
-    return `<header><div class="bar">${ib('search', 'search', 'Search')}<h1>Trans.</h1><span class="sp"></span>${ib('star', 'bookmarks', 'Bookmarks')}${ib('filter', 'filter', 'Filter')}</div>${monNav(yearly ? yr : ymLabel(ui.ym))}${subs('sub', ui.sub, subL)}</header>${ui.sub === 'memo' ? '' : totBar(show)}${top}${ui.sub === 'cal' ? `<div class="calh">${[...Array(7)].map((_, i) => { const d = (i + s.weekStart) % 7; return `<span class="${d === 0 ? 'ex' : d === 6 ? 'in' : ''}">${WD[d]}</span>`; }).join('')}</div>` : ''}<div class="${cls}" ${ui.sub === 'cal' ? 'style="display:flex;flex-direction:column"' : ''}>${body}</div>${ui.sel ? selBar() : `<button class="fab" data-a="${ui.sub === 'memo' ? 'memo' : 'add'}" aria-label="${ui.sub === 'memo' ? 'Add note' : 'Add entry'}">${ico('plus')}</button>`}`;
+    return `<header><div class="bar">${ib('search', 'search', 'Search')}<h1>Trans.</h1><span class="sp"></span>${ib('star', 'bookmarks', 'Bookmarks')}${ib('filter', 'filter', 'Filter')}</div>${monNav(yearly ? yr : ymLabel(ui.ym))}${subs('sub', ui.sub, subL)}</header>${ui.sub === 'memo' ? '' : yearly || s.carry ? totBar(show) : monthBar(C.monthLine(S, r.to, t))}${top}${ui.sub === 'cal' ? `<div class="calh">${[...Array(7)].map((_, i) => { const d = (i + s.weekStart) % 7; return `<span class="${d === 0 ? 'ex' : d === 6 ? 'in' : ''}">${WD[d]}</span>`; }).join('')}</div>` : ''}<div class="${cls}" ${ui.sub === 'cal' ? 'style="display:flex;flex-direction:column"' : ''}>${body}</div>${ui.sel ? selBar() : `<button class="fab" data-a="${ui.sub === 'memo' ? 'memo' : 'add'}" aria-label="${ui.sub === 'memo' ? 'Add note' : 'Add entry'}">${ico('plus')}</button>`}`;
   },
   stats() {
     const per = periodOf(), PL = { W: 'Weekly', M: 'Monthly', Y: 'Yearly', P: 'Period', T: 'Trend' }, txs = C.soFar(S, per.from, per.to), t = C.totals(S, txs);

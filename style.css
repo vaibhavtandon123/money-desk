@@ -212,3 +212,5 @@ a.op{text-decoration:none;color:inherit}
 .em{display:flex;gap:3px;margin:12px 0 8px}.em i{flex:1;height:8px;border-radius:2px;background:var(--ln)}.em i.b{background:var(--ac)}.em i.p{background:var(--in)}
 p{text-wrap:pretty}
 .free{background:var(--bg2,transparent)}.free b{font-weight:600}.free>svg.i{width:18px;height:18px;margin-left:-4px}
+.tot.four b{font-size:13.5px;letter-spacing:-.2px}
+@media (max-width:350px){.tot.four{padding-left:4px;padding-right:4px}.tot.four b{font-size:12px}}

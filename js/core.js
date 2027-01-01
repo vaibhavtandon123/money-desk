@@ -110,7 +110,9 @@ export function worth(S, upto = today()) {
   return { assets: as, liab: li, total: as - li, long, all: as - li + long };
 }
 
-// Money you can use: cash and bank less what is already spent on cards. Payments clear the oldest card spending first, so what is open now is the newest
+// The line on top of a month. Savings is the money you had apart from this month, so savings + income - spending = what you have
+export function monthLine(S, to, t, now = today()) { const total = worth(S, to < now ? to : now).total; return { save: total - t.net, in: t.in, ex: t.ex, total }; }
+// Money you can use: cash and bank less what is already spent on cards and what you owe people. Payments clear the oldest card spending first, so what is open now is the newest
 export function freeMoney(S, now = today()) {
   const b = balances(S, now), on = live(S, 'acc').filter(a => !a.noTotal && !a.hidden && !isLong(S, a)), kind = a => kindOf(S, a.id);
   const have = on.filter(a => ['cash', 'bank', 'savings', 'prepaid'].includes(kind(a))).reduce((s, a) => s + (b[a.id] || 0), 0);
@@ -122,7 +124,8 @@ export function freeMoney(S, now = today()) {
     }
     if (left > 0) by('', left); return { id: a.id, name: a.name, a: -b[a.id], parts: [...m].map(([who, a]) => ({ who, a })).sort((p, q) => q.a - p.a) };
   });
-  const kept = cards.reduce((s, c) => s + c.a, 0); return { have, kept, free: have - kept, cards };
+  const people = on.filter(a => kind(a) === 'person' && b[a.id] < 0).map(a => ({ id: a.id, name: a.name, a: -b[a.id] })).sort((p, q) => q.a - p.a);
+  const bills = cards.reduce((s, c) => s + c.a, 0), owed = people.reduce((s, c) => s + c.a, 0), kept = bills + owed; return { have, bills, owed, kept, free: have - kept, cards, people };
 }
 
 /* ---------- income and expense lines ----------
