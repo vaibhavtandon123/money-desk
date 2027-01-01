@@ -20,7 +20,7 @@ export function expenseWrites(d, id, r) {
 }
 const line = x => `<button class="row" data-a="one" data-v="${x.id}"><span class="grow"><span class="el" style="display:block">${esc(x.name)}</span><span class="sm mut el" style="display:block">${x.left ? `Paid ${dLabel(x.date).slice(5)}${x.back ? `, ${esc(money(x.back))} came back` : ''}` : x.lost ? x.back ? 'Partly returned' : 'Not returned' : 'Returned'}</span></span>${M(x.left || x.a, x.left ? 'in' : 'mut')}</button>`;
 P.deposits = () => push({ title: 'To get back', right: () => ib('plus', 'nw', 'Add deposit'), body() {
-  const l = C.deposits(S), on = l.filter(x => x.left > 0), no = l.filter(x => x.left <= 0); if (!l.length) return U.empty('Deposits you will get back are listed here. When you add an expense, tap Refundable next to the amount.', 'coin');
+  const l = C.deposits(S), on = l.filter(x => x.left > 0), no = l.filter(x => x.left <= 0); if (!l.length) return U.empty('Deposits you will get back are listed here. When you add an expense, tap Refundable below the description.', 'coin');
   return `<div class="tot"><div>To get back<b class="num in">${esc(money(on.reduce((s, x) => s + x.left, 0), false))}</b></div><div>Deposits<b class="num">${on.length}</b></div></div>${on.map(line).join('') || '<p class="mut" style="text-align:center;padding:14px">Everything came back.</p>'}${no.length ? `<div class="sec">Finished</div>${no.map(line).join('')}` : ''}`;
 }, foot: () => `<div class="btns">${btn(ico('plus') + 'Add deposit', 'nw', '', 'o')}</div>`, acts: { nw: () => edit(), one: id => P.deposit(id) } });
 

@@ -51,7 +51,7 @@ header{background:var(--sf);padding-top:var(--st);flex:none}
 .dh .a{min-width:82px;text-align:right;font-size:13px}
 .tx{display:flex;align-items:center;gap:10px;padding:8px 16px;width:100%;min-height:48px;font-size:14px}
 .tx .c{width:29%;font-size:13px;color:var(--t2);display:flex;gap:6px;align-items:center;min-width:0}
-.tx .c i{font-style:normal;flex:none}
+svg.ci{display:inline-block;width:20px;height:20px;color:var(--tx);vertical-align:-4.5px;margin-right:9px}.tx .c svg.ci,.grid svg.ci{width:18px;height:18px;margin:0}.grid svg.ci{width:20px;height:20px}.pick{flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px;max-height:196px;overflow-y:auto;overscroll-behavior:contain}.pick button{height:44px;border-radius:10px;display:grid;place-items:center;border:1px solid transparent}.pick svg.ci{margin:0;width:22px;height:22px}.pick [aria-checked=true]{background:var(--acbg);border-color:var(--ac)}
 .tx:active,.row:active{background:var(--pop)}
 .tx.sel{background:var(--acbg)}
 .tx .m .s{font-size:12px;color:var(--t3)}
@@ -204,7 +204,7 @@ a.op{text-decoration:none;color:inherit}
   .page header{padding-top:var(--st)}
 }
 @media (hover:hover) and (min-width:1100px){#tabs .tb:hover{background:var(--sf)}#tabs .tb[aria-current]:hover{background:var(--acbg)}}
-@media (max-width:350px){.subt button{font-size:11.5px;padding-inline:2px;letter-spacing:0}.tx .c{width:27%}}
+@media (max-width:350px){.grid button{font-size:12px;gap:4px;padding:4px 3px}.subt button{font-size:11.5px;padding-inline:2px;letter-spacing:0}.tx .c{width:27%}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .emi{display:block;width:100%;text-align:left;margin:0;border-top:0}.emi .h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:600}.emi:active{background:var(--pop)}
 .em{display:flex;gap:3px;margin:12px 0 8px}.em i{flex:1;height:8px;border-radius:2px;background:var(--ln)}.em i.b{background:var(--ac)}.em i.p{background:var(--in)}

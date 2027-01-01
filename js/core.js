@@ -128,10 +128,10 @@ export function flows(S, x) {
 export const inRange = (S, from, to) => live(S, 'tx').filter(x => x.date >= from && x.date <= to);
 export function totals(S, txs) { let i = 0, e = 0; for (const x of txs) for (const f of flows(S, x)) f.k === 'in' ? i += f.a : e += f.a; return { in: i, ex: e, net: i - e }; }
 export function catInfo(S, id) {
-  if (id === '_fee') return { id, name: 'Transfer fees', icon: '🏦' };
-  if (id === '_card') return { id, name: 'Card payment', icon: '💳' };
-  if (id?.startsWith('_a:')) return { id, name: get(S, id.slice(3))?.name || 'Deleted account', icon: '🏦' };
-  const r = id && S.recs.get(id); return r?.d?.name ? { ...r.d, id } : { id: '_none', name: 'No category', icon: '▫️' };
+  if (id === '_fee') return { id, name: 'Transfer fees', icon: 'landmark' };
+  if (id === '_card') return { id, name: 'Card payment', icon: 'credit-card' };
+  if (id?.startsWith('_a:')) return { id, name: get(S, id.slice(3))?.name || 'Deleted account', icon: 'landmark' };
+  const r = id && S.recs.get(id); return r?.d?.name ? { ...r.d, id } : { id: '_none', name: 'No category', icon: 'circle-help' };
 }
 export const rootCat = (S, id) => { const c = catInfo(S, id); return c.par && get(S, c.par) ? c.par : c.id; };
 export function byCat(S, txs, k) {
@@ -346,9 +346,9 @@ export function seed() {
   add('acc_cash', 'acc', { grp: 'grp_cash', name: 'Cash', o: 0 });
   add('acc_bank', 'acc', { grp: 'grp_bank', name: 'Bank', o: 0 });
   add('acc_card', 'acc', { grp: 'grp_card', name: 'Credit Card', o: 0, settle: 21, pay: 1, bill: 'acc_bank' });
-  [['Food', '🍜'], ['Bills & Rent', '🧾'], ['Transport', '🚕'], ['Car & Fuel', '⛽'], ['Subscriptions', '🔁'], ['Gear', '📷', 1], ['Work Travel', '🧳', 1], ['Shopping', '🛍️'], ['Household', '🪑'], ['Clothes', '👕'], ['Health', '💊'], ['Social Life', '🎉'], ['Education', '📚'], ['Gift', '🎁'], ['Other', '📦']]
+  [['Food', 'utensils'], ['Bills & Rent', 'receipt-text'], ['Transport', 'car-taxi-front'], ['Car & Fuel', 'fuel'], ['Subscriptions', 'repeat'], ['Gear', 'camera', 1], ['Work Travel', 'luggage', 1], ['Shopping', 'shopping-bag'], ['Household', 'sofa'], ['Clothes', 'shirt'], ['Health', 'heart-pulse'], ['Social Life', 'party-popper'], ['Education', 'graduation-cap'], ['Gift', 'gift'], ['Other', 'package']]
     .forEach(([n, ic, w], i) => add('cat_ex' + i, 'cat', { k: 'ex', name: n, icon: ic, o: i, ...(w ? { wk: 1 } : {}) }));
-  [['Client Payment', '🎬', 1], ['Rent Received', '🏠'], ['Salary', '💰'], ['Refund', '↩️'], ['Interest', '🏦'], ['Other', '📦']]
+  [['Client Payment', 'clapperboard', 1], ['Rent Received', 'house'], ['Salary', 'banknote'], ['Refund', 'undo-2'], ['Interest', 'landmark'], ['Other', 'package']]
     .forEach(([n, ic, w], i) => add('cat_in' + i, 'cat', { k: 'in', name: n, icon: ic, o: i, ...(w ? { wk: 1 } : {}) }));
   return R;
 }

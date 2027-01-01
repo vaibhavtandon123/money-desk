@@ -25,7 +25,7 @@ export function push(make) {
   p.draw = () => {
     const top = $('.scr', el)?.scrollTop || 0;
     const t = typeof p.title === 'function' ? p.title() : p.title;
-    el.innerHTML = `<header><div class="bar"><button class="back" data-a="back" aria-label="Back">${ico('left')}</button><h1 class="el">${esc(t)}</h1><span class="sp"></span>${p.right?.() || ''}</div>${p.head?.() || ''}</header>${p.top?.() || ''}<div class="scr">${p.body()}</div>${p.foot ? `<div class="foot">${p.foot()}</div>` : ''}`;
+    el.innerHTML = `<header><div class="bar"><button class="back" data-a="back" aria-label="Back">${ico('left')}</button><h1 class="el">${p.icon?.() || ''}${esc(t)}</h1><span class="sp"></span>${p.right?.() || ''}</div>${p.head?.() || ''}</header>${p.top?.() || ''}<div class="scr">${p.body()}</div>${p.foot ? `<div class="foot">${p.foot()}</div>` : ''}`;
     const s = $('.scr', el); if (s) s.scrollTop = top; p.after?.(el);
   };
   el.setAttribute('aria-label', typeof p.title === 'function' ? p.title() : p.title);
@@ -74,6 +74,7 @@ export function form(title, fields, ok = 'Save', { check, extra, text } = {}) {
   const one = f => {
     const id = 'f_' + f.n, a = `id="${id}" data-n="${f.n}"`;
     if (f.t === 'toggle') return `<span class="grow">${esc(f.l)}</span><button type="button" class="sw" role="switch" aria-label="${esc(f.l)}" aria-checked="${!!f.v}" ${a}></button>`;
+    if (f.t === 'icon') return `<label id="${id}">${esc(f.l)}</label><div class="pick" role="radiogroup" aria-labelledby="${id}">${f.opts.map(n => `<button type="button" role="radio" data-n="${f.n}" data-ic="${n}" aria-checked="${n === f.v}" aria-label="${n.replace(/-/g, ' ')}">${f.draw(n)}</button>`).join('')}</div>`;
     const c = f.t === 'select' ? `<select ${a}>${f.opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(f.v ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
       : f.t === 'area' ? `<textarea ${a} rows="4" placeholder="${esc(f.ph || '')}">${esc(f.v)}</textarea>`
       : `<input ${a} type="${f.t === 'date' || f.t === 'password' ? f.t : 'text'}" ${f.t === 'money' || f.t === 'number' ? 'inputmode="decimal"' : ''} value="${esc(f.v ?? '')}" placeholder="${esc(f.ph || '')}" autocomplete="off" autocapitalize="${f.cap || 'sentences'}" maxlength="${f.max || 2000}">`;
@@ -84,7 +85,8 @@ export function form(title, fields, ok = 'Save', { check, extra, text } = {}) {
   show();
   const read = e => { const n = e.target.dataset?.n; if (n && e.target.tagName !== 'BUTTON') { val[n] = e.target.value; show(); } };
   v.addEventListener('input', read); v.addEventListener('change', read);
-  v.addEventListener('click', e => { const s = e.target.closest('.sw'); if (s) { val[s.dataset.n] = s.getAttribute('aria-checked') !== 'true'; s.setAttribute('aria-checked', val[s.dataset.n]); show(); } if (e.target.closest('[data-extra]')) v.close({ _extra: true }); });
+  v.addEventListener('click', e => { const s = e.target.closest('.sw'); if (s) { val[s.dataset.n] = s.getAttribute('aria-checked') !== 'true'; s.setAttribute('aria-checked', val[s.dataset.n]); show(); } const ic = e.target.closest('[data-ic]'); if (ic) { val[ic.dataset.n] = ic.dataset.ic; ic.parentNode.querySelectorAll('[data-ic]').forEach(b => b.setAttribute('aria-checked', b === ic)); } if (e.target.closest('[data-extra]')) v.close({ _extra: true }); });
+  const at = $('.pick [aria-checked=true]', v); if (at) at.parentNode.scrollTop = at.offsetTop - at.parentNode.offsetTop - 50;
   $('form', v).addEventListener('submit', async e => { e.preventDefault(); const b = $('.btn:not(.o)', v); if (b.disabled) return; b.disabled = true; try { const m = await check?.(val); if (m) $('.err', v).textContent = m; else v.close(val); } catch (x) { $('.err', v).textContent = x.message; } b.disabled = false; });
   if (matchMedia('(hover:hover)').matches) $('input,textarea', v)?.focus();
   return v.p;
