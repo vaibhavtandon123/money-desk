@@ -21,18 +21,15 @@ export async function gotMoney(pid) {
   const v = await sheet('What is it for?', [...due.map(i => { const x = i.list.find(x => x.billed && !x.paid && x.a); return { l: `${title(i.e)} ${x.i} of ${i.n}, ${money(x.left)}`, v: i.e.id }; }), { l: 'Something else', v: '-' }]);
   if (v === '-') plain(); else if (v) receive(pid, due.find(i => i.e.id === v));
 }
-// "Collect" on the first screen, from the day an installment is billed until it is paid
-export function collectStrip() {
-  const l = C.toCollect(S), row = (a, v, t, amt) => `<button class="qbar sb" data-a="${a}" data-v="${v}">${ico('people')}<span class="el grow">${esc(t)}</span>${M(amt, 'in')}</button>`;
-  return l.length > 3 ? row('go', 'lending', `Collect from ${l.length} people`, l.reduce((s, x) => s + x.a, 0)) : l.map(x => row('collect', x.id, `Collect from ${x.name}`, x.a)).join('');
-}
-const part = i => { const w = i.list.filter(x => x.billed && x.left > 0).map(x => x.i); return `${title(i.e)} ${w.length > 1 ? `${w[0]} to ${w[w.length - 1]}` : w[0]} of ${i.n}`; };
+// Ask for the money: from the Coming up popup, or from the person's page
+export const askRow = pid => { const x = C.toCollect(S).find(x => x.id === pid); return x ? `<button class="row" data-a="collect" data-v="${pid}">${ico('people')}<span class="grow">Collect ${esc(money(x.a))}<span class="sm mut" style="display:block">${x.on > C.today() ? `Bill on ${day(x.on)}` : 'The bill is here'}</span></span></button>` : ''; };
+const part = i => { const w = i.parts.map(x => x.i); return `${title(i.e)} ${w.length > 1 ? `${w[0]} to ${w[w.length - 1]}` : w[0]} of ${i.n}`; };
 export function collect(pid) {
-  const x = C.toCollect(S).find(x => x.id === pid); if (!x) return; const lines = [...x.list.map(i => [part(i), i.owed]), ...(x.rest ? [['Earlier balance', x.rest]] : [])], card = x.list.some(i => C.kindOf(S, i.e.acc) === 'card');
-  const text = `Hi ${x.name.split(' ')[0]}, ${card ? 'my card bill is here' : 'the EMI is due'}. Your part:\n${lines.map(([l, a]) => `${l}: ${money(a)}`).join('\n')}${lines.length > 1 ? `\nTotal: ${money(x.a)}` : ''}\nPlease send it when you can. Thank you.`;
+  const x = C.toCollect(S).find(x => x.id === pid); if (!x) return; const lines = [...x.list.map(i => [part(i), i.ask]), ...(x.rest ? [['Earlier balance', x.rest]] : [])], card = x.list.some(i => C.kindOf(S, i.e.acc) === 'card');
+  const text = `Hi ${x.name.split(' ')[0]}, ${x.on > C.today() ? `${card ? 'my card bill comes' : 'the EMI is due'} on ${day(x.on)}` : card ? 'my card bill is here' : 'the EMI is due'}. Your part:\n${lines.map(([l, a]) => `${l}: ${money(a)}`).join('\n')}${lines.length > 1 ? `\nTotal: ${money(x.a)}` : ''}\nPlease send it when you can. Thank you.`;
   const v = U.custom(`<div class="sheet"><h2>Collect ${esc(money(x.a))}</h2><p>From ${esc(x.name)}</p><div class="qk">${lines.map(([l, a]) => `<div class="kv"><span class="el">${esc(l)}</span><b>${M(a)}</b></div>`).join('')}</div><a class="op" data-w href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener"><span>Send on WhatsApp</span></a><button class="op" data-g><span>I got money</span></button><button class="op" data-p><span>Open ${esc(x.name)}</span></button></div>`, e => {
     if (e.target.closest('[data-w]')) return setTimeout(() => v.close(), 300);
-    if (e.target.closest('[data-g]')) { v.close(); const one = x.list.length === 1 ? x.list[0] : null; openEntry({ k: 'tr', acc: pid, to: bank(), a: x.a, note: x.list.map(part).join(', '), ...(one ? { pay: one.e.id, ...(x.rest ? { payA: one.owed } : {}) } : {}) }); }
+    if (e.target.closest('[data-g]')) { v.close(); const one = x.list.length === 1 ? x.list[0] : null; openEntry({ k: 'tr', acc: pid, to: bank(), a: x.a, note: x.list.map(part).join(', '), ...(one ? { pay: one.e.id, ...(x.rest ? { payA: one.ask } : {}) } : {}) }); }
     if (e.target.closest('[data-p]')) { v.close(); U.acts.acc(pid); }
   });
 }

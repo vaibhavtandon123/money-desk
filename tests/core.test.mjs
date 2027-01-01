@@ -104,7 +104,7 @@ test('subscriptions', () => {
 test('collect and card limit', () => {
   const S = mk(); patch(S, 'acc_card', { settle: 24, limit: 10000000 });
   C.put(S, { id: 'u', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'U', emi: [{ id: 'f', name: 'Fridge EMI', acc: 'acc_card', a: 1115700, n: 6, done: 2, paid: 2, next: '2027-01-23', amt: { 3: 1128600 } }] } }); S.tx({ k: 'adj', a: 5700, acc: 'u', date: '2027-01-01' });
-  assert.equal(C.toCollect(S, '2027-01-22').length, 0); let l = C.cardLimit(S, 'acc_card', '2027-01-22'); assert.deepEqual([l.held, l.used, l.lv], [1128600 + 3 * 1115700, 1128600 + 3 * 1115700, 'mid']);
+  assert.equal(C.toCollect(S, '2027-01-19').length, 0); { const c = C.toCollect(S, '2027-01-20')[0]; assert.deepEqual([c.a, c.due, c.rest, c.on, c.list[0].last], [1134300, 1128600, 5700, '2027-01-23', 3]); } let l = C.cardLimit(S, 'acc_card', '2027-01-22'); assert.deepEqual([l.held, l.used, l.lv], [1128600 + 3 * 1115700, 1128600 + 3 * 1115700, 'mid']);
   C.dueEntries(S, '2027-01-23').forEach(e => C.put(S, { id: e.id, t: 'tx', u: 3, d: e.d })); const c = C.toCollect(S, '2027-01-23')[0]; assert.deepEqual([c.a, c.due, c.rest], [1134300, 1128600, 5700]);
   l = C.cardLimit(S, 'acc_card', '2027-01-23'); assert.deepEqual([l.held, l.used], [3 * 1115700, 1128600 + 3 * 1115700], 'billing an installment does not change what is used');
   S.tx({ k: 'tr', a: 1134300, acc: 'u', to: 'acc_bank', pay: 'f', payA: 1128600, date: '2027-01-24' }); assert.equal(C.toCollect(S, '2027-01-24').length, 0); const i = C.emis(S, 'u', '2027-01-24')[0]; assert.deepEqual([i.paidN, i.list[3].left], [3, 1115700]);

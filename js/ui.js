@@ -65,6 +65,7 @@ export function sheet(title, opts, text = '') {
 }
 export const confirm = (t, text, yes = 'Delete') => sheet(t, [{ l: yes, v: true, danger: true }], text).then(Boolean);
 export const info = (t, text) => veil(`<div class="sheet"><h2>${esc(t)}</h2><p>${esc(text)}</p></div><button class="cancel" data-x>OK</button>`, false).p;
+export function pop(html, onClick) { const v = veil(html, false); v.addEventListener('click', e => onClick(e, v)); return v; }
 export function custom(html, onClick) { const v = veil(html); v.addEventListener('click', e => onClick(e, v)); return v; }
 
 /* Form fields: {n, l, t: text|money|number|select|toggle|date|area, v, opts:[[value,label]], if: values => bool, ph} */

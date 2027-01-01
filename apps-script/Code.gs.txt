@@ -6,7 +6,7 @@
  *                      4. Receipts        photos, by year and month
  * First time: choose "setup" in the function list, press Run, then Allow.
  * After that this project keeps itself up to date from GitHub. */
-var APP_VERSION = '1.7.0';
+var APP_VERSION = '1.8.0';
 var AUTO_SRC = 'https://raw.githubusercontent.com/vaibhavtandon123/money-desk/main/apps-script/Code.gs.txt';
 var TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set', 'bill'];
 var HEAD = ['id', 'type', 'updated', 'deleted', 'seq', 'json'];
@@ -147,8 +147,40 @@ var USER_FN = {
   backups: function (a, u) { var out = [], it = child_(DriveApp.getFolderById(u.folder), SUB.back).getFiles(); while (it.hasNext()) { var f = it.next(); out.push({ id: f.getId(), name: f.getName() }); } return out.sort(function (x, y) { return stamp_(y.name) < stamp_(x.name) ? -1 : 1; }).slice(0, 100); },
   backupNow: function (a, u) { tries_('B:' + u.id, 3, 600, 'A backup was made a moment ago. Try again in 10 minutes.'); backupUser_(u, true); return pub_(uGet_(u.id)); },
   restore: restore_,
+  linkInfo: function (a, u) { var l = link_(u.id); return { on: !!l, at: l ? l.at || 0 : 0, n: l ? l.n || 0 : 0 }; },
+  linkNew: function (a, u) { tries_('K:' + u.id, 10, 3600, 'Too many tries. Wait an hour.'); unlink_(u.id); var t = sha_(Utilities.getUuid() + Utilities.getUuid()) + sha_(Utilities.getUuid()).slice(0, 16), h = sha_(t); props_().setProperty('K:' + h, u.id); props_().setProperty('KU:' + u.id, JSON.stringify({ h: h })); log_('Studio Desk linked', u.email, u.email); return { key: t }; },
+  linkOff: function (a, u) { unlink_(u.id); log_('Studio Desk unlinked', u.email, u.email); return { ok: 1 }; },
   delMe: function (a, u) { if (u.role === 'admin') throw err_('The admin account cannot be deleted.'); if (u.hash !== hash_(pw_(a.pw), u.salt)) throw err_('The password is not correct.'); del_(u, u.email); return { ok: 1 }; }
 };
+// Calls from Studio Desk. The link key opens only these two, and no balance or other entry is ever sent back
+var LINK_FN = { studioAccs: studioAccs_, studioSync: studioSync_ };
+function link_(uid) { var s = props_().getProperty('KU:' + uid); return s ? JSON.parse(s) : null; }
+function unlink_(uid) { var l = link_(uid); if (l) { props_().deleteProperty('K:' + l.h); props_().deleteProperty('KU:' + uid); } }
+function linked_(t) { var id = /^[0-9a-f]{80}$/.test(String(t || '')) && props_().getProperty('K:' + sha_(t)), u = id && uGet_(id); if (!u || u.status !== 'active') throw err_('This link key does not work. Make a new one in Money Desk.', 'AUTH'); return u; }
+function studioBook_(u) {
+  var rows = raw_(data_(u)), R = {}, acc = [], cat = []; rows.forEach(function (v) { var r = rec_(v); R[r.id] = r; if (r.x) return; if (r.t === 'acc') acc.push(r); if (r.t === 'cat' && r.d.k === 'in' && !r.d.par) cat.push(r); });
+  var kind = function (r) { var g = R[r.d.grp]; return g && !g.x ? g.d.kind : 'other'; }, go = function (r) { return (R[r.d.grp] ? R[r.d.grp].d.o || 0 : 99) * 1e15 + (r.d.o || 0); }, by = function (p, q) { return (p.d.o || 0) - (q.d.o || 0); };
+  acc = acc.filter(function (r) { return !r.d.hidden && !r.d.long && !r.d.noTotal && r.id !== 'acc_dep' && ['cash', 'bank', 'savings', 'prepaid', 'other'].indexOf(kind(r)) >= 0; }).sort(function (p, q) { return go(p) - go(q); }); cat.sort(by);
+  var set = R.settings && !R.settings.x ? R.settings.d : {}, one = function (f) { return acc.filter(f)[0]; }, id = function (r) { return r ? r.id : ''; };
+  return { rows: rows, R: R, acc: acc, def: id(one(function (r) { return r.id === set.studioAcc; }) || one(function (r) { return /current/i.test(r.d.name); }) || one(function (r) { return kind(r) === 'bank'; }) || acc[0]), cash: id(one(function (r) { return kind(r) === 'cash'; })), cat: id(cat.filter(function (c) { return /^client payment/i.test(c.d.name); })[0] || cat.filter(function (c) { return c.d.wk; })[0] || cat[0]) };
+}
+function studioAccs_(a, u) { var b = studioBook_(u); return { accounts: b.acc.map(function (r) { return { id: r.id, name: r.d.name }; }), def: b.def, cash: b.cash }; }
+// The complete list of payments comes every time: new ones are added, changed ones corrected, missing ones removed
+function studioSync_(a, u) {
+  var ps = a.pays, FROM = '2027-01-01'; if (!Array.isArray(ps) || ps.length !== a.count || ps.length > 3000 || !/^\d{4}-\d{2}-\d{2}$/.test(a.from) || a.from < FROM) throw err_('The payment list is not complete.', 'BAD');
+  var b = studioBook_(u), ok = {}, seen = {}, out = [], n = { added: 0, changed: 0, removed: 0 }, t = Date.now(); b.acc.forEach(function (r) { ok[r.id] = 1; }); if (!b.def) throw err_('Add a bank account in Money Desk first.', 'BAD');
+  ps.forEach(function (p, i) {
+    var amt = Math.round(Number(p && p.a) * 100), m = String(p && p.date).match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!p || !/^[\w-]{1,80}$/.test(p.id) || seen['sd_' + p.id] || !m || new Date(Date.UTC(+m[1], m[2] - 1, +m[3])).toISOString().slice(0, 10) !== p.date || p.date < a.from || !(amt > 0 && amt < 1e13)) throw err_('Payment ' + (i + 1) + ' in the list is not right.', 'BAD');
+    var id = 'sd_' + p.id, cl = str_(p.client, 60), note = [str_(p.project, 120), str_(p.number, 40)].filter(String).join(', ') || 'Client payment', old = b.R[id]; seen[id] = 1;
+    var acc = ok[p.into] ? p.into : /cash/i.test(p.mode) && b.cash ? b.cash : b.def, src = sha_(JSON.stringify([p.date, amt, String(p.into || ''), String(p.mode || ''), cl, note])).slice(0, 16);
+    if (old && old.d.src === src && !(old.x && old.d.gone)) return; if (old && old.x && !old.d.gone) return; // the same, or deleted by hand in Money Desk
+    var d = {}, k; if (old) for (k in old.d) d[k] = old.d[k]; delete d.gone; d.k = 'in'; d.date = p.date; d.a = amt; d.acc = acc; d.note = note; d.src = src; if (cl) d.client = cl; else delete d.client; if (!d.cat || !b.R[d.cat] || b.R[d.cat].x) d.cat = b.cat; if (!old && p.note) d.desc = str_(p.note, 500); if (!d.c) d.c = t + i;
+    out.push({ id: id, t: 'tx', u: Math.max(t, old ? old.u + 1 : 0), x: 0, d: d }); n[old && !old.x ? 'changed' : 'added']++;
+  });
+  if (!ps.length && Object.keys(b.R).filter(function (id) { var r = b.R[id]; return /^sd_/.test(id) && r.t === 'tx' && !r.x && r.d.date >= a.from; }).length > 2) throw err_('The payment list came empty, so nothing was removed.', 'EMPTY'); // most likely a reading problem there
+  Object.keys(b.R).forEach(function (id) { var r = b.R[id]; if (!/^sd_/.test(id) || r.t !== 'tx' || r.x || seen[id] || r.d.date < a.from) return; var d = {}, k; for (k in r.d) d[k] = r.d[k]; d.gone = 1; out.push({ id: id, t: 'tx', u: Math.max(t, r.u + 1), x: 1, d: d }); n.removed++; });
+  if (out.length) props_().setProperty('Q:' + u.id, String(store_(data_(u), b.rows, out, seq_(u)))); var l = link_(u.id); l.at = t; l.n = ps.length; props_().setProperty('KU:' + u.id, JSON.stringify(l)); return n;
+}
 var ADMIN_FN = {
   aList: function () { return { open: openNow_(), cap: cap_(), v: APP_VERSION, folder: root_().getUrl(), users: users_().map(function (u) { return { id: u.id, email: u.email, name: u.name, username: u.username || '', admin: u.role === 'admin', status: u.status, created: u.created, lastUsed: u.lastUsed, entries: Number(u.entries) || 0, bkAt: Number(u.bkAt) || 0, bkErr: u.bkErr, deletedAt: Number(u.deletedAt) || 0, first: !u.hash }; }), log: rows_(adm_('History'), LCOL).slice(-100).reverse().map(function (l) { return { when: l.when, what: l.what, who: l.who, by: l.by }; }) }; },
   aSet: function (a, me) { if ('open' in a) { props_().setProperty('OPEN', a.open ? '1' : '0'); log_(a.open ? 'New accounts opened' : 'New accounts closed', '', me.email); } if ('cap' in a) { var n = Math.round(Number(a.cap)); if (!(n >= 1 && n <= 500)) throw err_('Enter a number from 1 to 500.'); props_().setProperty('CAP', String(n)); log_('Account limit set to ' + n, '', me.email); } return { ok: 1 }; },
@@ -166,12 +198,13 @@ function del_(u, by) { if (u.role === 'admin') throw err_('The admin account can
 
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return json_({ ok: true, info: 'Money Desk backend ' + APP_VERSION }); }
-var NOLOCK = { status: 1, userFree: 1, salt: 1, photoGet: 1, aList: 1, backups: 1 };
+var NOLOCK = { status: 1, userFree: 1, salt: 1, photoGet: 1, aList: 1, backups: 1, linkInfo: 1, studioAccs: 1 };
 function doPost(e) {
   var lock = null; _adm = null;
   try {
     var q = JSON.parse((e && e.postData && e.postData.contents) || '{}'), fn = String(q.fn), a = q.arg && typeof q.arg === 'object' ? q.arg : {}, u = null, f;
     if (OPEN_FN.hasOwnProperty(fn)) f = OPEN_FN[fn];
+    else if (LINK_FN.hasOwnProperty(fn)) { u = linked_(q.token); f = LINK_FN[fn]; }
     else if (USER_FN.hasOwnProperty(fn) || ADMIN_FN.hasOwnProperty(fn)) {
       u = who_(q.token); if (u.must === '1' && fn !== 'changePw' && fn !== 'logout') throw err_('Choose a new password first.', 'MUST');
       if (ADMIN_FN.hasOwnProperty(fn)) { if (u.role !== 'admin') throw err_('Only the admin can do this.'); f = ADMIN_FN[fn]; } else f = USER_FN[fn];
@@ -252,7 +285,7 @@ function prune_(b) {
   fs.sort(function (x, y) { return stamp_(x.getName()) < stamp_(y.getName()) ? -1 : 1; });
   fs.forEach(function (f) { var s = stamp_(f.getName()); if (!s) return; var m = s.slice(0, 7), keep = !first[m] && /^Full backup/.test(f.getName()); if (keep) first[m] = 1; if (s.slice(0, 10) < cut && !keep) f.setTrashed(true); });
 }
-function purge_(u) { try { DriveApp.getFolderById(u.folder).setTrashed(true); } catch (x) {} adm_('Users').deleteRow(userBy_('id', u.id)._row); cache_().remove('U:' + u.id); props_().deleteProperty('Q:' + u.id); log_('Account removed after 30 days', u.email, 'Money Desk'); }
+function purge_(u) { unlink_(u.id); try { DriveApp.getFolderById(u.folder).setTrashed(true); } catch (x) {} adm_('Users').deleteRow(userBy_('id', u.id)._row); cache_().remove('U:' + u.id); props_().deleteProperty('Q:' + u.id); log_('Account removed after 30 days', u.email, 'Money Desk'); }
 function restore_(a, u) {
   var file = DriveApp.getFileById(String(a.id)), ps = file.getParents(), mine = child_(DriveApp.getFolderById(u.folder), SUB.back), ok = false; while (ps.hasNext()) if (ps.next().getId() === mine.getId()) ok = true; if (!ok) throw err_('This backup was not found.');
   var old = raw_(SpreadsheetApp.openById(file.getId()).getSheetByName('Data')).map(rec_), sh = data_(u), rows = raw_(sh), has = {}, now = {}, out = [], t = Date.now();

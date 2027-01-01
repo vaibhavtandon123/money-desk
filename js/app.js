@@ -5,10 +5,10 @@ import { openEntry, openTxMenu } from './entry.js';
 import { P } from './pages.js';
 import { lockStart } from './lock.js';
 import { gate } from './auth.js';
-import './dep.js'; import { subStrip } from './subs.js'; import { collectStrip, collect } from './emi.js';
+import './dep.js'; import './subs.js'; import { collect } from './emi.js'; import { comingUp } from './soon.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.7.0';
+export const VERSION = '1.8.0';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -113,13 +113,13 @@ const V = {
     return `<header><div class="bar"><h1>Settings</h1><span class="sp"></span><button class="mut sm vb" data-a="go" data-v="news">${VERSION}</button></div></header><div class="scr">${row('user', acc ? esc(u.name) : 'Log in or create account', 'me', acc ? sy : '', acc ? esc(u.email) : 'Backups, and the same data on every device', acc && (u.out || !!u.bkErr))}${u?.admin ? row('shield', 'People', 'people', '', 'Accounts, passwords and access') : ''}${row('gift', "What's New", 'news', '', '', newsDot())}
       <div class="sec">Every day</div>${row('cal', 'Pay Day', 'payday', '', 'Bills to pay this month')}${row('repeat', 'Subscriptions', 'subs', subM ? money(subM) : '', subM ? 'Each month, all together' : 'What renews, when and how much')}${row('people', 'Lending', 'lending', '', 'Money you gave or borrowed')}${row('coin', 'To get back', 'deposits', depM ? money(depM) : '', 'Deposits that are returned to you')}${row('brief', 'Work & Clients', 'work', '', 'Shoot income, costs and profit')}${row('scale', 'Balance check', 'check', '', 'Compare with your bank')}${full ? row('calc', 'Calculator', 'calc') : ''}
       <div class="sec">Setup</div>${row('wallet', 'Accounts and cards', full ? 'accSet' : 'accounts')}${row('cout', 'Expense categories', 'catsEx')}${row('cin', 'Income categories', 'catsIn')}${row('target', 'Budget', 'budgets')}${full ? row('repeat', 'Repeat', 'repeats') + row('tag', 'Tags', 'tags') + row('gear', 'Entry settings', 'entrySet', '', 'Month start, carry over, period and more') : ''}
-      <div class="sec">App</div>${row('save', 'Backup', 'backup', '', acc ? 'Google Drive, Excel, import, restore' : 'Backup file, Excel, import, restore')}${row('lock', 'Passcode', 'passcode', dev.get('pin') ? 'On' : 'Off')}${row('style', 'Style', 'style', { dark: 'Dark', light: 'Light', auto: 'Automatic' }[s.theme])}${row('bell', 'Daily reminder', 'reminder')}${full ? row('coin', 'Main currency', 'mainCur', `${s.currency} (${s.symbol})`) + row('coin', 'Other currencies', 'curs') : ''}${row('help', 'Help', 'help')}
+      <div class="sec">App</div>${row('save', 'Backup', 'backup', '', acc ? 'Google Drive, Excel, import, restore' : 'Backup file, Excel, import, restore')}${u?.admin ? row('brief', 'Studio Desk', 'studio', '', 'Client payments as income') : ''}${row('lock', 'Passcode', 'passcode', dev.get('pin') ? 'On' : 'Off')}${row('style', 'Style', 'style', { dark: 'Dark', light: 'Light', auto: 'Automatic' }[s.theme])}${row('bell', 'Daily reminder', 'reminder')}${full ? row('coin', 'Main currency', 'mainCur', `${s.currency} (${s.symbol})`) + row('coin', 'Other currencies', 'curs') : ''}${row('help', 'Help', 'help')}
       <div class="row">${ico('leaf')}<span class="grow">Simple mode<span class="sm mut" style="display:block">Hides options you rarely need</span></span><button class="sw" role="switch" aria-checked="${!full}" aria-label="Simple mode" data-a="simple"></button></div><div style="height:24px"></div></div>`;
   },
 };
 function strip() {
   const d = C.today(), t = C.totals(S, C.inRange(S, d, d)).ex, bill = C.live(S, 'acc').filter(a => !a.hidden && C.kindOf(S, a.id) === 'card').map(a => ({ a, c: C.cardInfo(S, a.id) })).filter(x => x.c.payable > 0).sort((p, q) => p.c.due < q.c.due ? -1 : 1)[0];
-  return `<div class="strip"><span>Today<b>${M(t, t ? 'ex' : '')}</b></span>${bill ? `<button data-a="go" data-v="payday"><span class="el">${esc(bill.a.name)}, pay by ${dLabel(bill.c.due).slice(5, -5)}</span><b>${M(bill.c.payable)}</b></button>` : ''}</div>${collectStrip()}${subStrip()}<button class="qbar" data-a="go" data-v="quick">${ico('bolt')}<span class="el">Quick add: Petrol 500 cash</span></button>`;
+  return `<div class="strip"><span>Today<b>${M(t, t ? 'ex' : '')}</b></span>${bill ? `<button data-a="go" data-v="payday"><span class="el">${esc(bill.a.name)}, pay by ${dLabel(bill.c.due).slice(5, -5)}</span><b>${M(bill.c.payable)}</b></button>` : ''}</div><button class="qbar" data-a="go" data-v="quick">${ico('bolt')}<span class="el">Quick add: Petrol 500 cash</span></button>`;
 }
 function calendar(r, txs, s) {
   const by = {}; txs.forEach(x => (by[x.date] ||= []).push(x)); let d = C.weekStartOf(r.from, s.weekStart), out = '';
@@ -211,8 +211,6 @@ let held = false, ht; const stopHold = () => clearTimeout(ht);
 $('#main').addEventListener('pointerdown', e => { held = false; const b = e.target.closest('.tx'); stopHold(); if (b && ui.tab === 'trans' && ui.sub === 'daily' && !ui.sel) ht = setTimeout(() => { held = true; ui.sel = new Set([b.dataset.v]); navigator.vibrate?.(10); drawMain(); setTimeout(() => held = false, 700); }, 480); });
 ['pointerup', 'pointercancel', 'pointermove', 'scroll'].forEach(n => $('#main').addEventListener(n, e => { if (n !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) stopHold(); }, true));
 document.addEventListener('contextmenu', e => { if (e.target.closest('.tx')) e.preventDefault(); });
-// The + button steps aside while scrolling down, so it does not cover amounts
-let sy0 = 0; document.addEventListener('scroll', e => { const t = e.target, f = $('#main .fab'); if (!f || !t.matches?.('#main .scr')) return; const y = t.scrollTop; if (Math.abs(y - sy0) < 6) return; f.classList.toggle('away', y > sy0 && y > 20); sy0 = y; }, true);
 // Swipe left or right
 let sx, sy; $('#main').addEventListener('touchstart', e => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
 $('#main').addEventListener('touchend', e => { if (sx == null || ui.sel) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy, from = sx; sx = null; if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || from < 24) return; stopHold(); const n = dx < 0 ? 1 : -1; if (ui.tab === 'trans') { if (set().swipe === 'tab') { const l = ['daily', 'cal', 'month', 'sum', 'memo'], i = l.indexOf(ui.sub) + n; if (l[i]) U.acts.sub(l[i]); } else shift(n); } else if (ui.tab === 'stats' && ui.per !== 'P') stShift(n); }, { passive: true });
@@ -226,7 +224,9 @@ addEventListener('keydown', e => {
 });
 wide.addEventListener('change', () => { if (!$('#app').hidden) drawMain(); });
 
-export function theme() { const t = set().theme, l = t === 'light' || (t === 'auto' && matchMedia('(prefers-color-scheme:light)').matches), r = document.documentElement; r.dataset.theme = l ? 'light' : 'dark'; r.style.setProperty('--in', set().colors === 'in' ? 'var(--red)' : 'var(--blue)'); r.style.setProperty('--ex', set().colors === 'in' ? 'var(--blue)' : 'var(--red)'); $('meta[name=theme-color]').content = l ? '#ffffff' : '#26282e'; }
+export function theme() { const t = set().theme, l = t === 'light' || (t === 'auto' && matchMedia('(prefers-color-scheme:light)').matches), r = document.documentElement; r.dataset.theme = l ? 'light' : 'dark'; r.style.setProperty('--in', set().colors === 'in' ? 'var(--red)' : 'var(--blue)'); r.style.setProperty('--ex', set().colors === 'in' ? 'var(--blue)' : 'var(--red)'); $('meta[name=theme-color]').content = l ? '#ffffff' : '#26282e';
+  // Lets the grey reach behind the clock. iOS reads this when the icon is added to the Home Screen
+  $('meta[name=apple-mobile-web-app-status-bar-style]').content = l ? 'default' : 'black-translucent'; }
 matchMedia('(prefers-color-scheme:light)').addEventListener('change', theme);
 
 /* ---------- start ---------- */
@@ -242,10 +242,10 @@ async function start() {
   const q = new URLSearchParams(location.search);
   if (q.has('add')) { history.replaceState({ n: 0 }, '', '/'); openEntry({ k: { income: 'in', transfer: 'tr' }[q.get('add')] || 'ex', a: C.parseAmt(q.get('amount')) || 0, note: (q.get('note') || '').slice(0, 200) }); }
   else if (needsSetup() && !(St.syncOn() && St.sync.state === 'error')) { dev.set('ver', VERSION); dev.set('news', VERSION); drawMain(); if (await U.sheet('Welcome to Money Desk', [{ l: 'Set up my accounts', v: 1 }, { l: 'I will do it later', v: 2 }], 'Four short questions about your bank, card, cash and lending.') === 1) await firstSetup(); else await St.setPref({ setup: 1 }); }
-  else { await askLogin(); if (!U.stack.length) await newsPopup(); }
+  else { await askLogin(); if (!U.stack.length) await newsPopup(); comingUp(); }
   let day = C.today();
   const wake = async () => { if (document.visibilityState !== 'visible') return; if (day !== C.today()) { if (ui.ym === C.monthOf(day, set().monthStart)) ui.ym = thisYm(); day = C.today(); drawMain(); } await St.runDue(); St.syncSoon(100); askLogin(); update(); };
-  document.addEventListener('visibilitychange', wake); addEventListener('online', () => St.syncSoon(100)); setInterval(wake, 60000);
+  document.addEventListener('visibilitychange', async () => { await wake(); comingUp(); }); addEventListener('online', () => St.syncSoon(100)); setInterval(wake, 60000);
 }
 function worker() { if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; swap(); } }); navigator.serviceWorker.register('/sw.js').catch(() => {}); } }
 // A new version is downloaded in the background and starts when no screen is open

@@ -49,8 +49,3 @@ P.sub = id => {
     async cn() { if (await sheet('Did you cancel it?', [{ l: 'Yes, I cancelled it', v: 1 }], 'Money Desk only stops adding charges. Cancel it with the company first, or they keep charging you.')) await stop(id, 'c'); },
   } }); return p;
 };
-// One line on the first screen, from 3 days before something renews
-export function subStrip() {
-  const l = C.subs(S).list.filter(s => s.soon); if (!l.length) return ''; const one = l.length === 1;
-  return `<button class="qbar sb" data-a="go" data-v="subs">${ico('repeat')}<span class="el grow">${one ? `${esc(l[0].name)} renews ${inDays(l[0].next)}` : `${l.length} subscriptions renew by ${day(l[l.length - 1].next)}`}</span>${M(l.reduce((a, s) => a + s.tpl.a, 0))}</button>`;
-}

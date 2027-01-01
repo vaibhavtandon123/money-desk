@@ -238,12 +238,13 @@ export function emis(S, pid, now = today()) {
   }
   return out;
 }
-// People who have to pay you now, because an installment is on your bill. A small older balance is asked for too, a bigger loan is not
+// People who have to pay you: an installment is on your bill, or comes within 3 days. A small older balance is asked for too, a bigger loan is not
 export function toCollect(S, now = today()) {
   const out = []; for (const p of live(S, 'acc')) {
-    if (!p.emi?.length || p.hidden) continue; const list = emis(S, p.id, now).filter(i => i.owed > 0); if (!list.length) continue;
-    const due = list.reduce((s, i) => s + i.owed, 0), more = Math.max(0, (balances(S, now)[p.id] || 0) - due), rest = more <= Math.max(...list.map(i => i.e.a)) ? more : 0;
-    out.push({ id: p.id, name: p.name, a: due + rest, due, rest, list });
+    if (!p.emi?.length || p.hidden) continue;
+    const list = emis(S, p.id, now).map(i => { const near = i.next && i.next.left > 0 && diffDays(now, i.next.date) <= 3 ? i.next : null, parts = [...i.list.filter(x => x.billed && x.left > 0), ...(near ? [near] : [])]; return { ...i, near, parts, ask: parts.reduce((s, x) => s + x.left, 0), last: parts[parts.length - 1]?.i }; }).filter(i => i.parts.length); if (!list.length) continue;
+    const due = list.reduce((s, i) => s + i.ask, 0), more = Math.max(0, (balances(S, now)[p.id] || 0) - list.reduce((s, i) => s + i.owed, 0)), rest = more <= Math.max(...list.map(i => i.e.a)) ? more : 0, on = list.map(i => i.near?.date || i.parts[0].date).sort().pop();
+    out.push({ id: p.id, name: p.name, a: due + rest, due, rest, list, on });
   }
   return out.sort((a, b) => b.a - a.a);
 }
