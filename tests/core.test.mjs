@@ -66,15 +66,6 @@ test('installments, budgets, merge', () => {
   assert.equal(C.mergeIn(S, { id: 'acc_cash', t: 'acc', u: 0, d: {} }), false); assert.equal(C.mergeIn(S, { id: 'acc_cash', t: 'acc', u: 9, x: 1, d: {} }), true); assert.equal(C.get(S, 'acc_cash'), null);
 });
 
-test('one line entry', () => {
-  const S = mk(); C.put(S, { id: 'rahul', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'Rahul' } }); C.put(S, { id: 'hd', t: 'acc', u: 2, d: { grp: 'grp_bank', name: 'HDFC Bank', o: 5 } }); C.put(S, { id: 'hc', t: 'acc', u: 2, d: { grp: 'grp_card', name: 'HDFC Card', o: 5 } });
-  const q = s => C.parseQuick(S, s, '2027-01-10'), is = (s, o) => { const r = q(s); for (const k in o) assert.equal(r[k], o[k], `${s} -> ${k}`); };
-  is('petrol 500 cash', { k: 'ex', a: 50000, acc: 'acc_cash', cat: 'cat_ex3', note: 'Petrol', date: '2027-01-10' });
-  is('₹1,250.50 swiggy yesterday', { a: 125050, cat: 'cat_ex0', note: 'Swiggy', date: '2027-01-09', acc: 'acc_bank' });
-  is('2 chai 40', { a: 4000, cat: 'cat_ex0' }); is('got 25k from Epstom', { k: 'in', a: 2500000, cat: 'cat_in0', note: 'Epstom' }); is('1.5 lakh camera hdfc card', { a: 15000000, acc: 'hc', cat: 'cat_ex5' }); is('lunch 300 hdfc', { acc: 'hd' });
-  is('gave Rahul 2000', { k: 'tr', a: 200000, acc: 'acc_bank', to: 'rahul' }); is('Rahul se 500 wapas mila cash', { k: 'tr', acc: 'rahul', to: 'acc_cash', a: 50000 }); is('uber 250 on 31 dec', { a: 25000, date: '2026-12-31', cat: 'cat_ex2' }); is('chai', { a: 0, cat: 'cat_ex0' }); is('', { a: 0, cat: '' });
-  S.tx({ k: 'ex', a: 1, acc: 'acc_cash', cat: 'cat_ex13', note: 'Petrol', date: '2027-01-09' }); is('petrol 100', { cat: 'cat_ex13' });
-});
 test('pay day', () => {
   const S = mk(); S.tx({ k: 'ex', a: 70000, acc: 'acc_card', date: '2026-12-10' }); C.put(S, { id: 'rent', t: 'bill', u: 2, d: { name: 'Rent', a: 1200000, day: 1, from: '2027-01', every: 1 } }); C.put(S, { id: 'ins', t: 'bill', u: 2, d: { name: 'Insurance', a: 0, day: 31, from: '2027-01', every: 3 } });
   C.put(S, { id: 'r1', t: 'rep', u: 2, d: { freq: 'm1', start: '2026-12-05', tpl: { k: 'ex', a: 99900, note: 'AppleCare+' } } });
@@ -121,14 +112,11 @@ test('refundable deposit', () => {
   assert.deepEqual(C.withDeposit(S, [e]).sort(), [e, 'dp_' + e, b, l].sort());
 });
 
-test('long term money and quick add names', () => {
+test('long term money', () => {
   const S = mk(); C.put(S, { id: 'mf', t: 'acc', u: 2, d: { grp: 'grp_invest', name: 'Mutual Funds' } }); C.put(S, { id: 'fd', t: 'acc', u: 2, d: { grp: 'grp_bank', name: 'FD', long: 1 } });
   S.tx({ k: 'adj', a: 1000, acc: 'acc_bank', date: '2027-01-01' }); S.tx({ k: 'adj', a: 5000, acc: 'mf', date: '2027-01-01' }); S.tx({ k: 'adj', a: 300, acc: 'fd', date: '2027-01-01' });
   let w = C.worth(S, '2027-01-02'); assert.deepEqual([w.total, w.long, w.all], [1000, 5300, 6300]); S.tx({ k: 'tr', a: 400, acc: 'acc_bank', to: 'mf', date: '2027-01-02' }); w = C.worth(S, '2027-01-02'); assert.deepEqual([w.total, w.long, w.all], [600, 5700, 6300]);
   patch(S, 'mf', { long: 0 }); assert.equal(C.worth(S, '2027-01-02').long, 300);
-  C.put(S, { id: 'dad', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'Dad' } }); const q = s => C.parseQuick(S, s, '2027-01-10');
-  let r = q('Dad medicine 200'); assert.deepEqual([r.k, r.note, r.cat], ['ex', 'Dad medicine', 'cat_ex10']); assert.equal(q('Dad 200').k, 'tr'); assert.equal(q('gave Dad 200 cash').to, 'dad'); assert.equal(q('Dad se 200 mila').acc, 'dad');
-  r = q('got 25000 from Epic Studio in cash yesterday'); assert.deepEqual([r.client, r.acc], ['Epic Studio', 'acc_cash']); assert.equal(q('Got 25000 from client').client, undefined); assert.equal(q('got 50 cashback from amazon').client, undefined);
 });
 
 test('free to spend keeps card spending aside and knows whose it was', () => {
@@ -147,9 +135,9 @@ test('an entry dated ahead counts from its own day', () => {
   assert.equal(C.soFar(S, '2027-02-01', '2027-02-28', '2027-01-01').length, 0); assert.equal(C.inRange(S, '2027-01-01', '2027-01-31').length, 2);
 });
 
-test('savings + income - spending = total, and owed money is not free', () => {
-  const S = mk(); C.put(S, { id: 'pg', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'Anil' } }); const now = '2027-02-10', line = (to, from) => C.monthLine(S, to, C.totals(S, C.soFar(S, from, to, now)), now);
+test('remaining is what is free, now or when the month ended', () => {
+  const S = mk(); C.put(S, { id: 'pg', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'Anil' } }); const now = '2027-02-10', line = (from, to) => C.monthLine(S, to, C.totals(S, C.soFar(S, from, to, now)), now);
   S.tx({ k: 'adj', a: 100000, acc: 'acc_bank', date: '2027-01-01' }); S.tx({ k: 'ex', a: 20000, acc: 'acc_bank', cat: 'cat_ex0', date: '2027-01-05' }); S.tx({ k: 'in', a: 50000, acc: 'acc_bank', cat: 'cat_in0', date: '2027-02-03' }); S.tx({ k: 'ex', a: 7000, acc: 'acc_card', cat: 'cat_ex0', date: '2027-02-04' }); S.tx({ k: 'ex', a: 900, acc: 'acc_bank', cat: 'cat_ex0', date: '2027-02-20' });
-  assert.deepEqual(line('2027-01-31', '2027-01-01'), { save: 100000, in: 0, ex: 20000, total: 80000 }); assert.deepEqual(line('2027-02-28', '2027-02-01'), { save: 80000, in: 50000, ex: 7000, total: 123000 }); assert.equal(line('2027-02-28', '2027-02-01').total, C.worth(S, now).total);
-  S.tx({ k: 'tr', a: 15000, acc: 'pg', to: 'acc_bank', date: '2027-01-31' }); assert.equal(line('2027-02-28', '2027-02-01').total, 123000); const f = C.freeMoney(S, now); assert.deepEqual([f.have, f.bills, f.owed, f.free], [145000, 7000, 15000, 123000]);
+  assert.deepEqual(line('2027-01-01', '2027-01-31'), { in: 0, ex: 20000, left: 80000 }); assert.deepEqual(line('2027-02-01', '2027-02-28'), { in: 50000, ex: 7000, left: 123000 });
+  S.tx({ k: 'tr', a: 15000, acc: 'pg', to: 'acc_bank', date: '2027-01-31' }); assert.equal(line('2027-02-01', '2027-02-28').left, 123000); const f = C.freeMoney(S, now); assert.deepEqual([f.have, f.bills, f.owed, f.free], [145000, 7000, 15000, 123000]);
 });

@@ -110,8 +110,8 @@ export function worth(S, upto = today()) {
   return { assets: as, liab: li, total: as - li, long, all: as - li + long };
 }
 
-// The line on top of a month. Savings is the money you had apart from this month, so savings + income - spending = what you have
-export function monthLine(S, to, t, now = today()) { const total = worth(S, to < now ? to : now).total; return { save: total - t.net, in: t.in, ex: t.ex, total }; }
+// The line on top of a month. What is left is free to spend: now, or when that month ended
+export const monthLine = (S, to, t, now = today()) => ({ in: t.in, ex: t.ex, left: freeMoney(S, to < now ? to : now).free });
 // Money you can use: cash and bank less what is already spent on cards and what you owe people. Payments clear the oldest card spending first, so what is open now is the newest
 export function freeMoney(S, now = today()) {
   const b = balances(S, now), on = live(S, 'acc').filter(a => !a.noTotal && !a.hidden && !isLong(S, a)), kind = a => kindOf(S, a.id);
@@ -333,31 +333,6 @@ export function guessCat(S, note, k = 'ex') {
   const named = cs.find(c => words(c.name).some(t => t.length > 2 && w.includes(t))); if (named) return named.id;
   for (const c of cs) if (WORDS[c.name] && w.some(t => WORDS[c.name].split(' ').includes(t))) return c.id; return '';
 }
-/* ---------- one line entry: "Petrol 500 cash", "Got 25000 from client" ---------- */
-const STOPS = 'cash card credit debit upi gpay phonepe bank by from for on in to the of se ko ka ki ke me mein got received recieved income credited mila mile aaya aaye paid spent spend diya diye pay with using and rs'.split(' ');
-const NUMW = { k: 1e3, hazar: 1e3, hazaar: 1e3, thousand: 1e3, lakh: 1e5, lac: 1e5, l: 1e5, hundred: 100, sau: 100 };
-export function parseQuick(S, text, now = today(), last = {}) {
-  let t = ' ' + String(text).toLowerCase().replace(/₹|\brs\.?(?=\s|\d)|\brupees?\b|\brupaye\b|\/-/g, ' ').replace(/(\d),(?=\d)/g, '$1') + ' ', date = now; const cut = re => { const m = t.match(re); if (m) t = t.replace(re, ' '); return m; };
-  if (cut(/ (day before yesterday|parso|parson) /)) date = addDays(now, -2); else if (cut(/ (yesterday|kal) /)) date = addDays(now, -1); else cut(/ (today|aaj) /);
-  const MN = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' '), dm = cut(new RegExp(` (\\d{1,2})(?:st|nd|rd|th)? (${MN.join('|')})[a-z]* `)); if (dm) { let d = ymd(+now.slice(0, 4), MN.indexOf(dm[2]) + 1, +dm[1]); if (d > now) d = addMonths(d, -12); date = d; }
-  let a = 0; const nums = [...t.matchAll(/ (\d+(?:\.\d+)?) ?(k|hazaa?r|thousand|lakh|lac|l|hundred|sau)?(?= )/g)]; if (nums.length) { const m = nums.reduce((p, q) => +q[1] * (NUMW[q[2]] || 1) > +p[1] * (NUMW[p[2]] || 1) ? q : p); a = Math.round(+m[1] * (NUMW[m[2]] || 1) * 100); t = t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length); }
-  const has = re => re.test(t), w = () => words(t), A = live(S, 'acc').filter(x => !x.hidden && x.id !== DEP), first = kind => A.find(x => kindOf(S, x.id) === kind)?.id || '';
-  const person = A.find(x => kindOf(S, x.id) === 'person' && w().includes(words(x.name)[0])); let acc = '', drop = [];
-  const own = A.filter(x => kindOf(S, x.id) !== 'person').map(x => { const n = words(x.name); return { x, n: n.filter(q => !['bank', 'card', 'credit', 'debit', 'account'].includes(q) && w().includes(q)), all: n.every(q => w().includes(q)) }; }).filter(o => o.n.length || o.all);
-  if (own.length) { const wantCard = has(/ card /), o = own.sort((p, q) => q.n.length - p.n.length || (wantCard ? (kindOf(S, q.x.id) === 'card') - (kindOf(S, p.x.id) === 'card') : 0))[0]; acc = o.x.id; drop = words(o.x.name); }
-  else if (has(/ cash /)) acc = first('cash'); else if (has(/ (credit )?card /)) acc = first('card'); else if (has(/ (upi|gpay|phonepe|paytm|bank) /)) acc = first('bank');
-  const LEND = 'gave give given lent lend borrowed borrow loan udhar udhari diya diye'.split(' '); const got = has(/ (got|received|recieved|income|credited|mila|mile|aaya|aaye|salary|refund|cashback|returned|wapas|liya|liye) /), k0 = got ? 'in' : 'ex'; const pick = k => acc || (get(S, last[k + 'a']) && last[k + 'a']) || first('bank') || first('cash') || A[0]?.id || '';
-  // A person's name alone is not lending: "Dad medicine 200" is spending on medicine
-  const extra = person ? w().filter(q => !words(person.name).includes(q) && !LEND.includes(q) && !STOPS.includes(q) && !drop.includes(q)) : [];
-  if (person && (got || w().some(q => LEND.includes(q)) || !extra.length)) { const o = pick('tr'), own2 = kindOf(S, o) === 'person' ? first('bank') || first('cash') : o; return { k: 'tr', a, date, acc: got ? person.id : own2, to: got ? own2 : person.id, note: '', cat: '' }; }
-  const STOP = STOPS.concat(drop);
-  const keep = w().filter(q => !STOP.includes(q)), note = keep.join(' ').replace(/^\p{L}/u, c => c.toUpperCase()), from = String(text).match(/\bfrom ([\p{L}][\p{L} ]{1,40})/iu);
-  const cat = guessCat(S, note || '', k0) || (k0 === 'in' && from ? live(S, 'cat').find(c => c.k === 'in' && c.name === 'Client Payment')?.id || '' : ''); const out = { k: k0, a, date, acc: pick(k0), cat, note };
-  // "from Epic Studio" on work income is the client. A name that was used before keeps its spelling
-  if (k0 === 'in' && from && get(S, cat)?.wk) { const n = []; for (const q of from[1].trim().split(/\s+/)) { if (STOPS.includes(q.toLowerCase()) || drop.includes(q.toLowerCase()) || /^(today|yesterday|aaj|kal|parso|client|on)$/i.test(q)) break; n.push(q); } const c = n.join(' '); if (c) out.client = live(S, 'tx').find(x => x.client?.toLowerCase() === c.toLowerCase())?.client || c.replace(/^\p{L}/u, l => l.toUpperCase()); }
-  return out;
-}
-
 /* ---------- first run ---------- */
 export function seed() {
   const R = [], add = (id, t, d) => R.push({ id, t, u: 1, x: 0, s: 1, d });

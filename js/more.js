@@ -1,4 +1,4 @@
-// Account, people (admin), what's new, first setup, quick add, pay day and balance check.
+// Account, people (admin), what's new, first setup, pay day and balance check.
 import { okUser, okPw } from './auth.js';
 import * as C from './core.js'; import * as St from './store.js'; import * as U from './ui.js';
 import { catIcon } from './icons.js';
@@ -76,16 +76,6 @@ export async function firstSetup() {
   await St.write([...out, { id: 'settings', t: 'set', d: { ...(S.recs.get('settings')?.d || {}), setup: 1 } }]); toast('Ready. Add your first entry.');
 }
 P.setup = () => firstSetup();
-
-/* ---------- quick add ---------- */
-P.quick = () => {
-  let r = null; const q = text => C.parseQuick(S, text, C.today(), dev.get('last', {}));
-  const show = () => { if (!r?.a && !r?.note && !r?.cat && r?.k !== 'tr') return '<p class="mut" style="padding:0 20px">Write what you spent and how much. Tap the mic on your keyboard to say it.</p><div style="padding:10px 20px 6px">' + ['Petrol 500 cash', 'Got 25000 from client', 'Auto 80 cash', 'Lunch 300 yesterday'].map(x => `<button type="button" class="chip" data-ex="${x}">${x}</button>`).join('') + '</div>'; const c = r.k === 'tr' ? null : C.catInfo(S, r.cat); return `<div class="qk"><div class="kv">Amount<b class="${r.k === 'in' ? 'in' : r.k === 'ex' ? 'ex' : ''}">${r.a ? esc(money(r.a)) : 'Missing'}</b></div>${r.k === 'tr' ? `<div class="kv">Moves<b class="el">${esc(accName(r.acc))} → ${esc(accName(r.to))}</b></div>` : `<div class="kv">${r.k === 'in' ? 'Income' : 'Expense'}<b class="el">${r.cat ? catIcon(c) + esc(c.name) : 'Choose next'}</b></div><div class="kv">Account<b class="el">${esc(r.acc ? accName(r.acc) : 'Choose next')}</b></div>`}<div class="kv">Date<b>${dLabel(r.date)}</b></div></div>`; };
-  const v = U.custom(`<form class="sheet" novalidate><h2>Quick add</h2><div class="fld"><input name="q" placeholder="Petrol 500 cash" aria-label="Quick add" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" maxlength="200"></div><div class="scr" data-r></div><div class="btns"><button type="button" class="btn o" data-e>Edit</button><button class="btn">Save</button></div></form>`, e => { const x = e.target.closest('[data-ex]'); if (x) { i.value = x.dataset.ex; upd(); i.focus(); } if (e.target.closest('[data-e]')) edit(); });
-  const i = $('input', v), upd = () => { r = i.value.trim() ? q(i.value) : null; $('[data-r]', v).innerHTML = show(); }, init = () => { const { cat, to, ...x } = r || { k: 'ex' }; return { ...x, ...(cat ? { cat } : {}), ...(to ? { to } : {}) }; }, edit = () => { const d = init(); v.close(); openEntry(d); };
-  i.oninput = () => { if (/^\p{Ll}/u.test(i.value)) { const at = i.selectionStart; i.value = i.value[0].toUpperCase() + i.value.slice(1); i.setSelectionRange(at, at); } upd(); }; upd(); i.focus();
-  $('form', v).onsubmit = async e => { e.preventDefault(); if (!r?.a) return toast('Add an amount.'); if ((r.k !== 'tr' && !r.cat) || !r.acc || (r.k === 'tr' && r.acc === r.to)) return edit(); const { cat, to, ...d } = r; v.close(); const id = await St.save('tx', { ...d, ...(r.k === 'tr' ? { to } : { cat }), c: Date.now() }); toast(`Saved ${money(r.a)}`, () => St.remove(id)); };
-};
 
 /* ---------- pay day ---------- */
 const EV = [[1, 'Every month'], [2, 'Every 2 months'], [3, 'Every 3 months'], [6, 'Every 6 months'], [12, 'Every year']];
