@@ -6,7 +6,7 @@
  *                      4. Receipts        photos, by year and month
  * First time: choose "setup" in the function list, press Run, then Allow.
  * After that this project keeps itself up to date from GitHub. */
-var APP_VERSION = '1.6.0';
+var APP_VERSION = '1.7.0';
 var AUTO_SRC = 'https://raw.githubusercontent.com/vaibhavtandon123/money-desk/main/apps-script/Code.gs.txt';
 var TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set', 'bill'];
 var HEAD = ['id', 'type', 'updated', 'deleted', 'seq', 'json'];
@@ -142,7 +142,7 @@ var USER_FN = {
   changePw: function (a, u) { tries_('P:' + u.id, 8, 900, 'Too many tries. Wait 15 minutes.'); if (u.hash !== hash_(pw_(a.old), u.salt)) throw err_('The current password is not correct.'); var c = setPw_(u, a); log_('Password changed', u.email, u.email); return open_(uSet_(u.id, c), a.dev); },
   setUser: function (a, u) { tries_('N:' + u.id, 20, 900, 'Too many tries. Wait 15 minutes.'); return pub_(setUname_(u, a.username, u.email)); },
   rename: function (a, u) { var n = str_(a.name, 60); if (!n) throw err_('Enter your name.'); return pub_(uSet_(u.id, { name: n })); },
-  logout: function (a, u) { var sh = adm_('Sessions'); rows_(sh, SCOL).filter(function (s) { return s.token === u._th; }).forEach(function (s) { sh.deleteRow(s._row); }); cache_().remove('S:' + u._th); return { ok: 1 }; },
+  logout: function (a, u) { var sh = adm_('Sessions'); rows_(sh, SCOL).filter(function (s) { return s.token === u._th; }).reverse().forEach(function (s) { sh.deleteRow(s._row); }); cache_().remove('S:' + u._th); return { ok: 1 }; },
   logoutAll: function (a, u) { uSet_(u.id, endAll_(u)); log_('Logged out everywhere', u.email, u.email); return { ok: 1 }; },
   backups: function (a, u) { var out = [], it = child_(DriveApp.getFolderById(u.folder), SUB.back).getFiles(); while (it.hasNext()) { var f = it.next(); out.push({ id: f.getId(), name: f.getName() }); } return out.sort(function (x, y) { return stamp_(y.name) < stamp_(x.name) ? -1 : 1; }).slice(0, 100); },
   backupNow: function (a, u) { tries_('B:' + u.id, 3, 600, 'A backup was made a moment ago. Try again in 10 minutes.'); backupUser_(u, true); return pub_(uGet_(u.id)); },

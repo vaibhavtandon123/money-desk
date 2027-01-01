@@ -8,8 +8,8 @@ const day = d => dLabel(d).slice(5, d.slice(0, 4) === C.today().slice(0, 4) ? -5
 const PER = { w1: 'a week', w4: 'every 4 weeks', m1: 'a month', m2: 'every 2 months', m3: 'every 3 months', m6: 'every 6 months', y1: 'a year' }, per = f => PER[f] || C.FREQ[f].toLowerCase();
 export const inDays = d => { const n = C.diffDays(C.today(), d); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`; };
 
-// Entries dated after today exist when repeats are added at the start of the month. They follow every change made here.
-const ahead = (id, r) => [...S.recs.values()].filter(x => x.id.startsWith(`rp_${id}_`) && x.d.date > C.today()).map(x => C.repDates(r, x.d.date).includes(x.d.date) ? { id: x.id, x: 0, d: { ...r.tpl, date: x.d.date, rep: id, c: x.d.c } } : { id: x.id, x: 1 });
+// Entries dated after today exist when repeats are added at the start of the month. They follow every change made here. auto0 marks the ones removed here, so one that was deleted by hand stays deleted.
+const ahead = (id, r) => [...S.recs.values()].filter(x => x.id.startsWith(`rp_${id}_`) && x.d.date > C.today()).filter(x => !x.x || x.d.auto0).map(x => C.repDates(r, x.d.date).includes(x.d.date) ? { id: x.id, x: 0, d: { ...r.tpl, date: x.d.date, rep: id, c: x.d.c } } : { id: x.id, x: 1, d: { ...x.d, auto0: 1 } });
 async function put(id, d) { await St.write([{ id, t: 'rep', d }, ...ahead(id, d)]); await St.runDue(); }
 const raw = id => S.recs.get(id).d;
 

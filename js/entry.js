@@ -2,6 +2,8 @@
 import * as C from './core.js'; import * as St from './store.js'; import * as U from './ui.js';
 import { set, money, accName, accs, dLabel } from './app.js'; import { expenseWrites } from './dep.js';
 const { S } = St, { $, esc, ico, ib } = U;
+// petrol -> Petrol. A first word with its own capitals, such as iPhone, stays as it is
+const capital = s => /^\p{Ll}+(?=\s|$)/u.test(s) ? s[0].toUpperCase() + s.slice(1) : s;
 const exprOf = a => a ? String(a / 100) : '';
 
 export function openEntry(init = {}, opt = {}) {
@@ -102,7 +104,7 @@ export function openEntry(init = {}, opt = {}) {
   function learn() { if (f.k === 'tr' || (f.cat && !autoCat)) return; const g = C.guessCat(S, f.note, f.k); if (g === f.cat) return; f.cat = g; autoCat = !!g; const e = $('[data-v=cat] .el', page.el); if (e) e.textContent = catName(); }
   function sugs() { const b = $('#sugs', page.el), q = f.note.trim().toLowerCase(); if (!set().autocomplete || !q) { b.innerHTML = ''; return; } const seen = new Set(), out = []; for (const x of C.live(S, 'tx')) { const n = x.note?.trim(), l = n?.toLowerCase(); if (!n || x.k !== f.k || l === q || seen.has(l) || !l.includes(q)) continue; seen.add(l); out.push(x); if (out.length > 5) break; } b.innerHTML = out.map(x => `<button class="chip" data-a="sug" data-v="${x.id}">${esc(x.note)}</button>`).join(''); }
   function clean() {
-    const d = { k: f.k, date: f.date, a: Math.abs(amt() || 0), acc: f.acc, note: f.note.trim(), c: f.c || Date.now() }; const opt1 = { time: f.time, desc: f.desc.trim(), client: f.client }; for (const k in opt1) if (opt1[k]) d[k] = opt1[k];
+    const d = { k: f.k, date: f.date, a: Math.abs(amt() || 0), acc: f.acc, note: capital(f.note.trim()), c: f.c || Date.now() }; const opt1 = { time: f.time, desc: f.desc.trim(), client: f.client }; for (const k in opt1) if (opt1[k]) d[k] = opt1[k];
     if (f.tags.length) d.tags = f.tags; if (f.photos.length) d.photos = f.photos; if (f.inst) d.inst = f.inst; if (f.pay) d.pay = f.pay; if (f.pay && f.payA) d.payA = f.payA; if (f.rep && typeof f.rep === 'string') d.rep = f.rep;
     if (f.k === 'tr') { d.to = f.to; const fee = C.calc(f.feeE); if (fee) d.fee = Math.abs(fee); delete d.client; } else { d.cat = f.cat; if (f.wk !== undefined) d.wk = f.wk; }
     if (f.cur) { d.fc = f.cur; d.fa = Math.abs(C.calc(f.expr) || 0); d.fr = rate(); } return d;
@@ -119,7 +121,7 @@ export function openEntry(init = {}, opt = {}) {
     if (used0 && r < used0.back + used0.lost) return bad(`${money(used0.back + used0.lost)} of the refundable part is already recorded.`);
     saving = true;
     try {
-      if (opt.book) await St.write([{ id: opt.book, d: { ...d, o: init.o } }]);
+      if (opt.book) await St.write([{ id: opt.book, t: 'bmk', d: { ...d, o: init.o ?? Date.now() } }]);
       else if (opt.repId) { const { date, c, ...tpl } = d; await St.patch(opt.repId, { tpl }); }
       else {
         St.dev.set('last', { ...St.dev.get('last', {}), [d.k + 'a']: d.acc });

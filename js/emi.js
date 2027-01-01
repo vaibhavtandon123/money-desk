@@ -55,11 +55,13 @@ export async function editEmi(pid, id) {
     const amt = {}; for (const x of inf.list) if (x.billed ? x.i <= inf.billed : old.amt?.[x.i] && d.a === old.a && x.i <= d.n) amt[x.i] = x.a;
     await save(pid, raw(pid).map(e => e.id === id ? { ...e, ...d, done: inf.billed, dates: { ...e.dates, ...Object.fromEntries(inf.list.filter(x => x.billed).map(x => [x.i, x.date])) }, next: inf.left ? v.next : d.n > inf.billed ? C.addMonths(inf.end, 1) : e.next, amt } : e));
   } else {
-    const e = { id: St.uid('e'), ...d, done: +v.done || 0, paid: +v.done > 0 ? +v.paid || 0 : 0, amt: {}, next: kd(v.acc) === 'card' ? C.nextStatement(S, v.acc) : v.next }, wait = e.done - e.paid, bal = Math.max(0, C.balances(S)[pid] || 0) - C.emis(S, pid).reduce((s, i) => s + i.owed, 0);
+    const e = { id: St.uid('e'), ...d, done: +v.done || 0, paid: +v.done > 0 ? +v.paid || 0 : 0, amt: {}, next: kd(v.acc) === 'card' ? C.nextStatement(S, v.acc) : v.next }, wait = e.done - e.paid, had = Math.max(0, (C.balances(S)[pid] || 0) - C.emis(S, pid).reduce((s, i) => s + i.owed, 0)), near = wait === 1 && Math.abs(had - e.a) <= e.a * .15;
+    // Money they owe already may be for this EMI, or for something else
+    let bal = had; if (wait > 0 && had > 0 && !near) { const q = await sheet(`${p.name} already owes you ${money(had)}`, [{ l: `It is for this ${/emi/i.test(e.name) ? e.name : e.name + ' EMI'}`, v: 1 }, { l: 'It is for something else', v: 2 }]); if (!q) return; if (q === 2) bal = 0; }
     // An amount already entered for the last bill, with its tax, is that installment
-    if (wait === 1 && Math.abs(bal - e.a) <= e.a * .15) e.amt[e.done] = bal;
+    if (near) e.amt[e.done] = bal;
     const miss = wait > 0 ? wait * e.a - (e.amt[e.done] ? e.a : Math.min(wait * e.a, Math.max(0, bal))) : 0, list = [];
-    if (miss > 0) { const w = await sheet(`${money(miss)} is billed but not in ${p.name}'s balance`, [{ l: 'Add it to what they owe', v: 1 }, { l: 'They already paid it', v: 2 }]); if (!w) return; if (w === 1) list.push({ id: St.uid('t'), t: 'tx', d: { k: 'adj', date: C.today(), a: miss, acc: pid, note: `${C.emiName(e)}, billed earlier`, c: Date.now() } }); }
+    if (miss > 0) { const w = await sheet(`${money(miss)} is billed but not in ${p.name}'s balance`, [{ l: 'Add it to what they owe', v: 1 }, { l: 'They already paid it', v: 2 }]); if (!w) return; if (w === 2) e.paid = Math.min(e.done, e.paid + Math.floor(miss / e.a)); if (w === 1) list.push({ id: St.uid('t'), t: 'tx', d: { k: 'adj', date: C.today(), a: miss, acc: pid, note: `${C.emiName(e)}, billed earlier`, c: Date.now() } }); }
     await St.write([{ id: pid, d: { ...S.recs.get(pid).d, emi: [...raw(pid), e] } }, ...list]); id = e.id;
   }
   await St.runDue(); toast('Saved'); return id;

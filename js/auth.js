@@ -2,7 +2,7 @@
 import * as St from './store.js'; import * as U from './ui.js';
 const { $, esc, ico } = U;
 const PRIV = 'Your entries are kept in the Google Drive of the person who runs Money Desk. They can open those files. Other people who use Money Desk cannot see your entries.';
-const okPw = p => p.length < 8 ? 'Use at least 8 characters.' : /^(\d+|(.)\2+|password.*|qwerty.*)$/i.test(p) ? 'Choose a password that is harder to guess.' : '';
+export const okPw = p => p.length < 8 ? 'Use at least 8 characters.' : /^(\d+|(.)\2+|password.*|qwerty.*)$/i.test(p) ? 'Choose a password that is harder to guess.' : '';
 
 export const okUser = s => s.length < 3 || s.length > 20 ? 'Use 3 to 20 characters for the username.' : !/^[a-z0-9._]+$/.test(s) ? 'Use only letters, numbers, dots and underscores in the username.' : !/[a-z]/.test(s) || /^[._]|[._]$|[._]{2}/.test(s) ? 'Start and end the username with a letter or number, and use at least one letter.' : '';
 
@@ -15,8 +15,8 @@ export function gate(start = 'home', given = {}) {
     const link = (to, l) => `<button type="button" class="al" data-to="${to}">${l}</button>`;
     const V = {
       home: () => ['Money Desk', 'Your income, spending, cards and lending in one place.', `<button type="button" class="btn" data-to="login">Log in</button><button type="button" class="btn o" data-to="signup">Create account</button>${link('guest', 'Use without an account')}`],
-      login: () => ['Log in', '', inp('login', 'Email or username', 'text', 'username', 'inputmode="email"') + inp('pw', 'Password', 'password', 'current-password') + `<button class="btn">Log in</button>${link('forgot', 'Forgot password')}${link('signup', 'Create account')}`],
-      signup: () => ['Create account', '', inp('name', 'Name', 'text', 'name') + inp('username', 'Username', 'text', 'username') + UH + inp('email', 'Email', 'email', 'email') + inp('pw', 'Password', 'password', 'new-password') + `<p class="mut sm">Use at least 8 characters.</p><p class="mut sm">${PRIV}</p><button class="btn">Create account</button>${link('login', 'I already have an account')}`],
+      login: () => ['Log in', '', inp('login', 'Email or username', 'text', 'username', 'inputmode="email"') + inp('pw', 'Password', 'password', 'current-password') + `<button class="btn">Log in</button>${link('forgot', 'Forgot password')}${link('signup', 'Create account')}${start === 'home' ? link('home', 'Back') : ''}`],
+      signup: () => ['Create account', '', inp('name', 'Name', 'text', 'name') + inp('username', 'Username', 'text', 'username') + UH + inp('email', 'Email', 'email', 'email') + inp('pw', 'Password', 'password', 'new-password') + `<p class="mut sm">Use at least 8 characters.</p><p class="mut sm">${PRIV}</p><button class="btn">Create account</button>${link('login', 'I already have an account')}${start === 'home' ? link('home', 'Back') : ''}`],
       code: () => ['Check your email', `Enter the 6 digit code sent to ${f.email}.`, inp('code', 'Code', 'text', 'one-time-code', 'inputmode="numeric" class="big"') + `<button class="btn">Continue</button>${link('resend', wait > 0 ? `Send again in ${wait}s` : 'Send again')}${link('signup', 'Change email')}`],
       forgot: () => ['Forgot password', 'We will email you a code to set a new one.', inp('login', 'Email or username', 'text', 'username', 'inputmode="email"') + `<button class="btn">Send code</button>${link('login', 'Back to log in')}`],
       reset: () => ['Set a new password', `If ${f.login} has an account, a code is on its way to its email. Check spam too.`, inp('code', 'Code', 'text', 'one-time-code', 'inputmode="numeric" class="big"') + inp('pw', 'New password', 'password', 'new-password') + `<button class="btn">Save password</button>${link('resend', wait > 0 ? `Send again in ${wait}s` : 'Send again')}${link('login', 'Back to log in')}`],
@@ -55,6 +55,7 @@ export function gate(start = 'home', given = {}) {
     };
     // Says at once whether the username is free
     box.oninput = e => {
+      if (err) { err = ''; $('.err', box).textContent = ''; }
       if (e.target.name !== 'username') return; const h = $('.uh', box), s = e.target.value.trim().toLowerCase(); clearTimeout(chk); h.className = 'mut sm uh'; const bad = s && okUser(s); if (!s || bad) { h.textContent = bad && s.length > 2 ? bad : '3 to 20 letters, numbers, dots or underscores.'; return; }
       h.textContent = 'Checking'; chk = setTimeout(async () => { let t = 'This username is free.', c = 'in'; try { await St.api('userFree', { username: s }); } catch (x) { t = x.code === 'TAKEN' ? x.message : ''; c = 'ex'; } if (e.target.isConnected && e.target.value.trim().toLowerCase() === s) { h.textContent = t; h.className = 'sm uh ' + c; } }, 450);
     };

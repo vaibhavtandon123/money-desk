@@ -120,3 +120,13 @@ test('refundable deposit', () => {
   const l = S.tx({ k: 'ex', a: 30000, acc: 'acc_dep', cat: 'cat_ex2', dpf: 'dp_' + e, date: '2027-01-05' }); assert.deepEqual(B(), [-290000, 0]); assert.equal(T().ex, 290000); assert.equal(C.deposits(S)[0].left, 0);
   assert.deepEqual(C.withDeposit(S, [e]).sort(), [e, 'dp_' + e, b, l].sort());
 });
+
+test('long term money and quick add names', () => {
+  const S = mk(); C.put(S, { id: 'mf', t: 'acc', u: 2, d: { grp: 'grp_invest', name: 'Mutual Funds' } }); C.put(S, { id: 'fd', t: 'acc', u: 2, d: { grp: 'grp_bank', name: 'FD', long: 1 } });
+  S.tx({ k: 'adj', a: 1000, acc: 'acc_bank', date: '2027-01-01' }); S.tx({ k: 'adj', a: 5000, acc: 'mf', date: '2027-01-01' }); S.tx({ k: 'adj', a: 300, acc: 'fd', date: '2027-01-01' });
+  let w = C.worth(S, '2027-01-02'); assert.deepEqual([w.total, w.long, w.all], [1000, 5300, 6300]); S.tx({ k: 'tr', a: 400, acc: 'acc_bank', to: 'mf', date: '2027-01-02' }); w = C.worth(S, '2027-01-02'); assert.deepEqual([w.total, w.long, w.all], [600, 5700, 6300]);
+  patch(S, 'mf', { long: 0 }); assert.equal(C.worth(S, '2027-01-02').long, 300);
+  C.put(S, { id: 'dad', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'Dad' } }); const q = s => C.parseQuick(S, s, '2027-01-10');
+  let r = q('Dad medicine 200'); assert.deepEqual([r.k, r.note, r.cat], ['ex', 'Dad medicine', 'cat_ex10']); assert.equal(q('Dad 200').k, 'tr'); assert.equal(q('gave Dad 200 cash').to, 'dad'); assert.equal(q('Dad se 200 mila').acc, 'dad');
+  r = q('got 25000 from Epic Studio in cash yesterday'); assert.deepEqual([r.client, r.acc], ['Epic Studio', 'acc_cash']); assert.equal(q('Got 25000 from client').client, undefined); assert.equal(q('got 50 cashback from amazon').client, undefined);
+});

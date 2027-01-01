@@ -1,5 +1,6 @@
 // What changed in each version. p = for everyone, a = shown only to the admin. Newest first.
 export const NEWS = [
+  { v: '1.7.0', d: '1 Jan 2027', s: 'Long term money on its own, and many fixes', p: ['Mutual funds and insurance have their own Long term part, so the total shows what you can use', 'Mark any bank or savings account as Long term in Edit', 'Quick add fills in the client, and notes start with a capital letter', 'Fixed: a new bookmark is saved', 'Fixed: importing an Excel file with extra columns reads the right amount', 'Fixed: adding an EMI asks what the money a person already owes is for, and remembers installments they already paid', 'Fixed: no Over budget message when you have no budget', 'The + button steps aside while you scroll'] },
   { v: '1.6.0', d: '1 Jan 2027', s: 'Refundable deposits', p: ['Refundable next to the amount of an expense: enter the part that comes back to you', 'Only the rest counts as spending', 'To get back: every deposit that is still to be returned', 'Got it back puts the money in your account without counting it as income', 'Not returned turns it into spending'] },
   { v: '1.5.0', d: '1 Jan 2027', s: 'Collect reminders and card limits', p: ['When a friend\'s EMI is on your bill, the first screen reminds you to collect it until they pay', 'Send the amount on WhatsApp with a ready message, or record the money in one tap', 'Credit limit on a card: see what is available and how much is used', 'Orange above 30% used, red above 80%. EMIs still to come count as used'] },
   { v: '1.4.0', d: '1 Jan 2027', s: 'Subscriptions in one place', p: ['Subscriptions: every one with its price, card and next charge date', 'See what they cost together each month and each year', 'Each charge is added on its day by itself', 'The first screen tells you 3 days before one renews', 'Pause one, mark it as cancelled, or start it again', 'Pay Day leaves out subscriptions paid by credit card, because they come in the card bill'] },
@@ -7,7 +8,7 @@ export const NEWS = [
   { v: '1.2.0', d: '31 Dec 2026', s: 'Log in with a username', p: ['Choose a username and log in with it, or with your email', 'Change your username any time in Account', 'Forgot password accepts your username too'], a: ['People: see, search and change usernames'] },
   { v: '1.1.0', d: '31 Dec 2026', s: 'Your own account, easier entries, and a real iPad and Mac layout', p: [
     'Make an account and see the same data on iPhone, iPad and Mac',
-    'Quick add: type or say one line, such as petrol 500 cash',
+    'Quick add: type or say one line, such as Petrol 500 cash',
     'The app remembers which category a note belongs to',
     'Pay Day: every bill of the month in one list, tick them off as you pay',
     'Balance check: compare with your bank and fix the difference in one tap',
