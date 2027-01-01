@@ -25,12 +25,12 @@ export const P = {
   },
   filter() {
     let ym = uiState.ym, tab = 'ex', show = false; const sel = { in: new Set(), ex: new Set(), acc: new Set(), tag: new Set() };
-    const get = () => { const r = range(ym), cats = sel.in.size + sel.ex.size; return C.inRange(S, r.from, r.to).filter(x => (!cats || C.flows(S, x).some(f => sel[f.k].has(C.rootCat(S, f.cat)))) && (!sel.acc.size || sel.acc.has(x.acc) || sel.acc.has(x.to)) && (!sel.tag.size || x.tags?.some(t => sel.tag.has(t)))); };
+    const get = () => { const r = range(ym), cats = sel.in.size + sel.ex.size; return C.soFar(S, r.from, r.to).filter(x => (!cats || C.flows(S, x).some(f => sel[f.k].has(C.rootCat(S, f.cat)))) && (!sel.acc.size || sel.acc.has(x.acc) || sel.acc.has(x.to)) && (!sel.tag.size || x.tags?.some(t => sel.tag.has(t)))); };
     const p = push({
       title: 'Filter', head: () => monNav(ymLabel(ym), 'fm') + subs('ft', tab, [['in', 'Income'], ['ex', 'Exp.'], ['acc', 'Accounts'], ['tag', 'Tags']]), top: () => totBar(C.totals(S, get())),
       body() {
         if (show) { const t = get(); return t.length ? dayList(t) : U.empty('Nothing matches this filter', 'filter'); }
-        const r = range(ym), base = C.inRange(S, r.from, r.to), am = tab === 'in' || tab === 'ex' ? Object.fromEntries(C.byCat(S, base, tab).rows.map(x => [x.id, x.a])) : {};
+        const r = range(ym), base = C.soFar(S, r.from, r.to), am = tab === 'in' || tab === 'ex' ? Object.fromEntries(C.byCat(S, base, tab).rows.map(x => [x.id, x.a])) : {};
         const it = tab === 'acc' ? accs(a => !a.hidden).map(a => [a.id, a.name]) : tab === 'tag' ? C.live(S, 'tag').map(t => [t.id, '#' + t.name]) : [...new Set([...C.live(S, 'cat').filter(c => c.k === tab && !c.par).map(c => c.id), ...Object.keys(am)])].map(id => { const c = C.catInfo(S, id); return [id, c.name, catIcon(c)]; });
         return it.map(([id, n, pic = '']) => `<button class="row" data-a="pick" data-v="${esc(id)}" aria-pressed="${sel[tab].has(id)}"><span style="color:${sel[tab].has(id) ? 'var(--ac)' : 'var(--ln)'}">${ico(sel[tab].has(id) ? 'check' : 'plus')}</span><span class="grow el">${pic}${esc(n)}</span>${am[id] ? M(am[id]) : ''}</button>`).join('') || U.empty('No tags yet', 'tag');
       },
@@ -40,7 +40,7 @@ export const P = {
   },
   catStat(id, per, at, k) {
     if (id === 'undefined') return; const isP = per === 'P', yr = per === 'Y', c = () => C.catInfo(S, id); if (id.startsWith('_') === false && C.get(S, id)) k = c().k || k;
-    const own = (a, b) => C.inRange(S, a, b).filter(x => C.flows(S, x).some(f => f.k === k && (C.rootCat(S, f.cat) === id || f.cat === id))), sum = xs => xs.reduce((s, x) => s + C.flows(S, x).filter(f => f.k === k && (C.rootCat(S, f.cat) === id || f.cat === id)).reduce((q, f) => q + f.a, 0), 0);
+    const own = (a, b) => C.soFar(S, a, b).filter(x => C.flows(S, x).some(f => f.k === k && (C.rootCat(S, f.cat) === id || f.cat === id))), sum = xs => xs.reduce((s, x) => s + C.flows(S, x).filter(f => f.k === k && (C.rootCat(S, f.cat) === id || f.cat === id)).reduce((q, f) => q + f.a, 0), 0);
     const back = i => per === 'W' ? C.addDays(at, 7 * i) : C.ymAdd(at.slice(0, 7), yr ? 12 * i : i), one = a => periodOf(per, a);
     const p = push({
       title: () => c().name, icon: () => catIcon(c()), head: () => isP ? `<div class="mon"><span class="lab grow" style="text-align:center">${esc(one(at).label)}</span></div>` : monNav(one(at).label, 'cm'),
@@ -61,7 +61,7 @@ export const P = {
       title: () => a()?.name || 'Account', right: () => ib('edit', 'edit', 'Edit account'), head: () => monNav(ymLabel(ym), 'am'),
       body() {
         if (!a()) return ''; const r = range(ym), me = real(), mv = x => C.moves(S, x).reduce((s, [i, v]) => i === me ? s + v : s, 0), linked = me !== id; let open = 0; const xs = [];
-        for (const x of C.live(S, 'tx')) { if (linked ? x.acc !== id : !C.moves(S, x).some(m => m[0] === me)) continue; if (x.date < r.from) open += mv(x); else if (x.date <= r.to) xs.push(x); }
+        for (const x of C.live(S, 'tx')) { if (x.date > C.today()) continue; if (linked ? x.acc !== id : !C.moves(S, x).some(m => m[0] === me)) continue; if (x.date < r.from) open += mv(x); else if (x.date <= r.to) xs.push(x); }
         let b = open, i = 0, o = 0; const bal = new Map(); [...xs].reverse().forEach(x => { const v = mv(x); b += v; v >= 0 ? i += v : o -= v; bal.set(x.id, b); });
         let top = `<div class="tot"><div>In<b class="num in">${esc(money(i, false))}</b></div><div>Out<b class="num ex">${esc(money(o, false))}</b></div><div>${linked ? 'Net' : 'Balance'}<b class="num">${esc(money(linked ? i - o : b, false))}</b></div></div>`, g = kind();
         if (g === 'card') { const c = C.cardInfo(S, id); top += `<div class="card" style="margin:0"><div class="kv">Balance payable<b>${M(c.payable, c.payable ? 'ex' : '')}</b></div><div class="kv sm"><span>Bill for ${dm(c.billFrom)} to ${dm(c.billTo)}</span><span>Pay on ${dm(c.due)}</span></div><div class="kv">Outstanding<b>${M(c.outst)}</b></div><div class="kv sm"><span>New spending, ${dm(c.start)} to ${dm(c.end)}</span></div>${limBar(id)}<div style="padding-top:10px">${btn('Pay', 'pay')}</div></div>`; }
@@ -106,7 +106,7 @@ export const P = {
 
   /* ---------- work ---------- */
   work() {
-    let ym = thisYm(), per = 'M'; const rg = () => per === 'M' ? { ...range(ym), label: ymLabel(ym) } : periodOf('Y', ym), get = () => { const r = rg(); return C.inRange(S, r.from, r.to).filter(isWork); };
+    let ym = thisYm(), per = 'M'; const rg = () => per === 'M' ? { ...range(ym), label: ymLabel(ym) } : periodOf('Y', ym), get = () => { const r = rg(); return C.soFar(S, r.from, r.to).filter(isWork); };
     const p = push({ title: 'Work & Clients', head: () => `<div class="bar" style="padding:0 16px">${segs('wp', per, [['M', 'Month'], ['Y', 'Year']])}</div>${monNav(rg().label, 'wm')}`, top: () => totBar(P.workTotals(get()), ['Income', 'Costs', 'Profit']),
       body() { const xs = get(), m = new Map(); xs.forEach(x => { const n = x.client || 'No client', o = m.get(n) || { n, i: 0, e: 0 }; C.flows(S, x).forEach(f => f.k === 'in' ? o.i += f.a : o.e += f.a); m.set(n, o); }); return xs.length ? `<div class="sec">Clients</div>${[...m.values()].sort((a, b) => b.i - b.e - a.i + a.e).map(o => `<button class="row" data-a="cl" data-v="${esc(o.n)}"><span class="grow"><span class="el" style="display:block">${esc(o.n)}</span><span class="sm mut num">In ${esc(money(o.i))} · Costs ${esc(money(o.e))}</span></span>${M(o.i - o.e, o.i < o.e ? 'ex' : '')}</button>`).join('')}<div style="height:10px"></div>${dayList(xs)}` : U.empty('No work entries here. Client Payment, Gear and Work Travel count as work, and you can mark any entry with Work.', 'brief'); },
       acts: { wp(v) { per = v; p.draw(); }, wm(v) { ym = C.ymAdd(ym, per === 'Y' ? 12 * v : +v); p.draw(); }, async pickMon() { ym = await pickMonth(ym) || ym; p.draw(); }, cl: v => P.list(v, () => get().filter(x => (x.client || 'No client') === v)) } });

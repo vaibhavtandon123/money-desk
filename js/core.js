@@ -140,6 +140,8 @@ export function flows(S, x) {
   }
   return out;
 }
+// The same, without what is dated ahead: a planned entry counts from its own day
+export const soFar = (S, from, to, now = today()) => inRange(S, from, to < now ? to : now);
 export const inRange = (S, from, to) => live(S, 'tx').filter(x => x.date >= from && x.date <= to);
 export function totals(S, txs) { let i = 0, e = 0; for (const x of txs) for (const f of flows(S, x)) f.k === 'in' ? i += f.a : e += f.a; return { in: i, ex: e, net: i - e }; }
 export function catInfo(S, id) {

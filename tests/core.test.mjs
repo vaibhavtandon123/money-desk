@@ -140,3 +140,9 @@ test('free to spend keeps card spending aside and knows whose it was', () => {
   S.tx({ k: 'tr', a: 20000, acc: 'acc_bank', to: 'acc_card', date: '2027-01-04', c: 4 }); assert.deepEqual([f().kept, f().free, f().cards[0].parts], [30000, 85000, [{ who: 'mum', a: 30000 }]]);
   S.tx({ k: 'tr', a: 30000, acc: 'acc_bank', to: 'acc_card', date: '2027-01-05', c: 5 }); assert.deepEqual([f().kept, f().free, f().cards.length], [0, 85000, 0]);
 });
+
+test('an entry dated ahead counts from its own day', () => {
+  const S = mk(); S.tx({ k: 'ex', a: 2000, acc: 'acc_cash', cat: 'cat_ex0', date: '2027-01-01' }); S.tx({ k: 'ex', a: 448100, acc: 'acc_card', cat: 'cat_ex0', date: '2027-01-23' });
+  const t = now => C.totals(S, C.soFar(S, '2027-01-01', '2027-01-31', now)).ex; assert.deepEqual([t('2027-01-01'), t('2027-01-22'), t('2027-01-23'), t('2027-03-01')], [2000, 2000, 450100, 450100]);
+  assert.equal(C.soFar(S, '2027-02-01', '2027-02-28', '2027-01-01').length, 0); assert.equal(C.inRange(S, '2027-01-01', '2027-01-31').length, 2);
+});

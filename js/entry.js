@@ -132,8 +132,9 @@ export function openEntry(init = {}, opt = {}) {
         else await St.save('tx', d, f.id || St.uid('t'));
       }
     } catch (x) { saving = false; throw x; }
-    if (again) { Object.assign(f, { expr: '', feeE: '', rfE: '', note: '', desc: '', cat: '', tags: [], photos: [], rep: null, n: 0, client: '', c: 0 }); delete f.wk; saving = dirty = autoCat = false; go(order()[0]); U.toast('Saved'); }
-    else { U.back(); if (!(isNew && f.rep && d.date > C.today())) U.toast('Saved'); }
+    const done = d.date > C.today() ? `Saved. It shows on ${dLabel(d.date).slice(5, -5)}` : 'Saved';
+    if (again) { Object.assign(f, { expr: '', feeE: '', rfE: '', note: '', desc: '', cat: '', tags: [], photos: [], rep: null, n: 0, client: '', c: 0 }); delete f.wk; saving = dirty = autoCat = false; go(order()[0]); U.toast(done); }
+    else { U.back(); if (!(isNew && f.rep && d.date > C.today())) U.toast(done); }
   }
   const kd = e => { if (U.stack[U.stack.length - 1] !== page || U.isOver() || !['amt', 'fee', 'rf'].includes(drawer) || /INPUT|TEXTAREA/.test(document.activeElement.tagName) || e.metaKey || e.ctrlKey) return; const k = { Enter: 'ok', Backspace: '<', '*': '×', '/': '÷', '-': '−', ',': '.' }[e.key] || e.key; if (/^([0-9.+−×÷=<]|ok)$/.test(k)) { e.preventDefault(); page.acts.key(k); } };
   addEventListener('keydown', kd); const c0 = page.closed; page.closed = () => { c0(); removeEventListener('keydown', kd); };

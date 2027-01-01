@@ -96,7 +96,9 @@ svg.ci{display:inline-block;width:20px;height:20px;color:var(--tx);vertical-alig
 @keyframes slide{from{transform:translateX(30%);opacity:0}}
 .page .foot{flex:none;background:var(--bg);padding-bottom:var(--sb)}
 .page>.scr:last-child{padding-bottom:calc(24px + var(--sb))}
-.veil{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:30;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:12px;padding-bottom:calc(12px + var(--sb));animation:fade .15s}
+/* The shade is a layer of its own: iOS colours the strip behind the clock from the background of whatever covers the top */
+.veil:before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.55);z-index:-1;pointer-events:none}
+.veil{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:12px;padding-bottom:calc(12px + var(--sb));animation:fade .15s}
 @keyframes fade{from{opacity:0}}
 .sheet{background:var(--pop);border-radius:13px;width:100%;max-width:520px;max-height:82svh;display:flex;flex-direction:column;overflow:hidden;animation:up .2s cubic-bezier(.2,.8,.3,1)}
 @keyframes up{from{transform:translateY(40px)}}

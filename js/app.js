@@ -9,7 +9,7 @@ import { gate } from './auth.js';
 import './dep.js'; import './subs.js'; import { collect } from './emi.js'; import { comingUp } from './soon.js'; import { freeRow, freeSide } from './free.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.10.0';
+export const VERSION = '1.10.1';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -56,7 +56,7 @@ const wide = matchMedia('(min-width:1100px)');
 // Right side on wide screens: this month at a glance. Opened entries and pages sit on top of it.
 function drawSide() {
   if (!wide.matches) { $('#side').innerHTML = ''; return; }
-  const ym = thisYm(), r = range(ym), txs = C.inRange(S, r.from, r.to), t = C.totals(S, txs), g = C.byCat(S, txs, 'ex').rows.slice(0, 5), pd = C.payDay(S, C.today().slice(0, 7)).filter(x => !x.done).slice(0, 5), b = C.budgetTotal(S, ym), w = C.worth(S);
+  const ym = thisYm(), r = range(ym), txs = C.soFar(S, r.from, r.to), t = C.totals(S, txs), g = C.byCat(S, txs, 'ex').rows.slice(0, 5), pd = C.payDay(S, C.today().slice(0, 7)).filter(x => !x.done).slice(0, 5), b = C.budgetTotal(S, ym), w = C.worth(S);
   $('#side').innerHTML = `<header><div class="bar"><h1>${ymLabel(ym)}</h1></div></header><div class="scr"><div class="card"><div class="kv">Income<b>${M(t.in, 'in')}</b></div><div class="kv">Spent<b>${M(t.ex, 'ex')}</b></div><div class="kv">Total<b>${M(t.net)}</b></div>${b ? `<div style="padding-top:8px">${budBar(t.ex, b)}<div class="kv sm">Budget<b>${esc(money(b))}</b></div></div>` : ''}</div>${pd.length ? `<div class="card"><h2>${ico('cal')}Left to pay</h2>${pd.map(x => `<div class="kv"><span class="el">${esc(x.name)}</span><b>${x.a ? M(x.a) : ''} <span class="mut sm">${dm(x.due)}</span></b></div>`).join('')}<div style="padding-top:8px"><button class="btn o" data-a="go" data-v="payday">Open Pay Day</button></div></div>` : ''}${g.length ? `<div class="card"><h2>${ico('stats')}Where it went</h2>${g.map((x, i) => { const c = C.catInfo(S, x.id); return `<div class="kv"><span class="el"><i class="dot" style="display:inline-block;margin-right:8px;background:${U.PAL[i]}"></i>${catIcon(c)}${esc(c.name)}</span><b>${M(x.a)}</b></div>`; }).join('')}</div>` : ''}<div class="card"><h2>${ico('wallet')}You have</h2><div class="kv">Assets<b>${M(w.assets)}</b></div><div class="kv">Liabilities<b>${M(w.liab)}</b></div><div class="kv">Total<b>${M(w.total)}</b></div>${freeSide()}${w.long ? `<div class="kv" style="border-top:1px solid var(--ln);margin-top:6px;padding-top:12px">Long term<b>${M(w.long)}</b></div><div class="kv sm">Everything together<b>${M(w.all)}</b></div>` : ''}</div></div>`;
 }
 let lastTab;
@@ -69,20 +69,20 @@ export function refresh() { drawMain(); U.stack.forEach(p => p.keep ? p.onData?.
 const V = {
   trans() {
     const s = set(), r = range(ui.ym), subL = [['daily', 'Daily'], ['cal', 'Calendar'], ['month', 'Monthly'], ['sum', 'Summary'], ['memo', 'Description']], yr = ui.ym.slice(0, 4);
-    const yearly = ui.sub === 'month', txs = yearly ? C.inRange(S, range(yr + '-01').from, range(yr + '-12').to) : C.inRange(S, r.from, r.to), t = C.totals(S, txs);
+    const yearly = ui.sub === 'month', txs = yearly ? C.soFar(S, range(yr + '-01').from, range(yr + '-12').to) : C.soFar(S, r.from, r.to), t = C.totals(S, txs);
     const carry = s.carry && !yearly ? C.carryBefore(S, r.from) : 0, show = { ...t, net: t.net + carry };
     const carryRow = carry ? `<div class="row"><span class="grow mut">Carried over from earlier months</span>${M(carry)}</div>` : '';
     let body = '', cls = 'scr fabs';
     const top = ui.sub === 'daily' && !ui.sel && ui.ym === thisYm() ? strip() : '';
-    if (ui.sub === 'daily') body = txs.length ? dayList(txs, ui.sel) + carryRow : carryRow + U.empty('No entries this month', 'book');
-    if (ui.sub === 'cal') { cls = 'scr calp'; body = calendar(r, txs, s); }
+    if (ui.sub === 'daily') body = txs.length ? dayList(txs, ui.sel) + carryRow : carryRow + U.empty(C.inRange(S, r.from, r.to).length ? 'No entries yet. Calendar shows what is planned.' : 'No entries this month', 'book');
+    if (ui.sub === 'cal') { cls = 'scr calp'; body = calendar(r, C.inRange(S, r.from, r.to), s); }
     if (yearly) body = months(yr);
     if (ui.sub === 'sum') body = summary(r, txs, t) ;
     if (ui.sub === 'memo') { const ms = C.live(S, 'memo').filter(m => m.pin || (m.date >= r.from && m.date <= r.to)).sort((a, b) => (b.pin || 0) - (a.pin || 0) || (a.date < b.date ? 1 : -1)); body = ms.length ? ms.map(m => `<button class="row" data-a="memo" data-v="${m.id}"><span class="dot" style="background:${esc(m.color || 'var(--t3)')}"></span><span class="grow"><span class="el" style="display:block">${esc(m.title || 'Untitled')}</span><span class="sm mut el" style="display:block">${dm(m.date)} · ${esc(m.body)}</span></span>${m.pin ? ico('pin') : ''}</button>`).join('') : U.empty('No notes this month', 'edit'); }
     return `<header><div class="bar">${ib('search', 'search', 'Search')}<h1>Trans.</h1><span class="sp"></span>${ib('star', 'bookmarks', 'Bookmarks')}${ib('filter', 'filter', 'Filter')}</div>${monNav(yearly ? yr : ymLabel(ui.ym))}${subs('sub', ui.sub, subL)}</header>${ui.sub === 'memo' ? '' : totBar(show)}${top}${ui.sub === 'cal' ? `<div class="calh">${[...Array(7)].map((_, i) => { const d = (i + s.weekStart) % 7; return `<span class="${d === 0 ? 'ex' : d === 6 ? 'in' : ''}">${WD[d]}</span>`; }).join('')}</div>` : ''}<div class="${cls}" ${ui.sub === 'cal' ? 'style="display:flex;flex-direction:column"' : ''}>${body}</div>${ui.sel ? selBar() : `<button class="fab" data-a="${ui.sub === 'memo' ? 'memo' : 'add'}" aria-label="${ui.sub === 'memo' ? 'Add note' : 'Add entry'}">${ico('plus')}</button>`}`;
   },
   stats() {
-    const per = periodOf(), PL = { W: 'Weekly', M: 'Monthly', Y: 'Yearly', P: 'Period', T: 'Trend' }, txs = C.inRange(S, per.from, per.to), t = C.totals(S, txs);
+    const per = periodOf(), PL = { W: 'Weekly', M: 'Monthly', Y: 'Yearly', P: 'Period', T: 'Trend' }, txs = C.soFar(S, per.from, per.to), t = C.totals(S, txs);
     const head = `<header><div class="bar" style="padding:0 16px">${segs('st', ui.st, [['stats', 'Stats'], ['budget', 'Budget'], ['note', 'Note']])}<button class="sq" data-a="per" aria-label="Period: ${PL[ui.per]}">${ui.per}${ico('down')}</button></div>${ui.per === 'P' ? `<div class="mon"><button class="lab grow" style="text-align:center" data-a="perDates">${esc(per.label)}</button></div>` : monNav(per.label, 'stMon')}${ui.st === 'budget' || ui.per === 'T' ? '' : `<div class="subt"><button data-a="stK" data-v="in" aria-selected="${ui.k === 'in'}">Income ${esc(money(t.in))}</button><button data-a="stK" data-v="ex" aria-selected="${ui.k === 'ex'}">Exp. ${esc(money(t.ex))}</button></div>`}</header>`;
     if (ui.st === 'budget') return head + `<div class="scr">${budget(per)}</div>`;
     if (ui.st === 'note') {
@@ -91,7 +91,7 @@ const V = {
       return head + `<div class="scr"><div class="subt">${[['n', 'Name'], ['c', 'Count'], ['a', 'Amount']].map(([v, l]) => `<button data-a="nSort" data-v="${v}" aria-selected="${ui.noteSort === v}">${l}</button>`).join('')}</div>${rows.map(r => `<button class="row" data-a="noteTx" data-v="${esc(r.n)}"><span class="grow el">${esc(r.n)}</span><span class="mut num" style="width:44px;text-align:center">${r.c}</span><span class="r" style="min-width:110px">${M(r.a)}</span></button>`).join('') || U.empty('No entries in this period', 'stats')}</div>`;
     }
     if (ui.per === 'T') {
-      const yms = [...Array(12)].map((_, i) => C.ymAdd(ui.at, i - 11)), ts = yms.map(y => { const r = range(y); return C.totals(S, C.inRange(S, r.from, r.to)); });
+      const yms = [...Array(12)].map((_, i) => C.ymAdd(ui.at, i - 11)), ts = yms.map(y => { const r = range(y); return C.totals(S, C.soFar(S, r.from, r.to)); });
       return head + `<div class="scr"><div class="chart">${U.lines(yms.map(y => MON[+y.slice(5) - 1]), [{ v: ts.map(t => t.in), c: 'var(--in)' }, { v: ts.map(t => t.ex), c: 'var(--ex)' }], v => money(v))}</div>${yms.map((y, i) => `<button class="row" data-a="goMon" data-v="${y}"><span class="grow">${ymLabel(y)}</span><span class="two" style="display:flex;gap:14px">${M(ts[i].in, 'in', false)}${M(ts[i].ex, 'ex', false)}</span></button>`).reverse().join('')}</div>`;
     }
     const g = C.byCat(S, txs, ui.k), rows = g.rows.map(r => ({ ...r, ...C.catInfo(S, r.id), a: r.a, pc: r.pc })), big = rows.slice(0, 9), rest = rows.slice(9);
@@ -133,14 +133,14 @@ function calendar(r, txs, s) {
 }
 function months(y) {
   const ws = set().weekStart, line = (a, v, l, sub, t, cls = '') => `<button class="row ${cls}" data-a="${a}" data-v="${v}"><span class="grow">${l}<span class="sm mut" style="display:block">${sub}</span></span><span class="r">${M(t.in, 'in')}</span><span class="r" style="min-width:104px">${M(t.ex, 'ex')}<span class="sm mut num" style="display:block">${esc(money(t.net))}</span></span></button>`;
-  return [...Array(12)].map((_, i) => `${y}-${String(12 - i).padStart(2, '0')}`).filter(m => m <= thisYm() || C.inRange(S, range(m).from, range(m).to).length).map(m => {
-    const r = range(m); let out = line('openMon', m, `<b>${MON[+m.slice(5) - 1]}</b>`, `${dm(r.from)} to ${dm(r.to)}`, C.totals(S, C.inRange(S, r.from, r.to)));
-    if (ui.open.has(m)) { const w = []; for (let d = C.weekStartOf(r.from, ws); d <= r.to; d = C.addDays(d, 7)) w.push(d); out += w.reverse().map(d => { const e = C.addDays(d, 6), now = C.today() >= d && C.today() <= e; return line('goWeek', d, `<span style="padding-left:26px">${dm(d)} to ${dm(e)}</span>`, '', C.totals(S, C.inRange(S, d, e)), now ? 'nowwk' : ''); }).join('') + `<button class="row" data-a="goMon" data-v="${m}"><span class="v grow" style="max-width:none">Open ${ymLabel(m)}</span></button>`; }
+  return [...Array(12)].map((_, i) => `${y}-${String(12 - i).padStart(2, '0')}`).filter(m => m <= thisYm() || C.soFar(S, range(m).from, range(m).to).length).map(m => {
+    const r = range(m); let out = line('openMon', m, `<b>${MON[+m.slice(5) - 1]}</b>`, `${dm(r.from)} to ${dm(r.to)}`, C.totals(S, C.soFar(S, r.from, r.to)));
+    if (ui.open.has(m)) { const w = []; for (let d = C.weekStartOf(r.from, ws); d <= r.to; d = C.addDays(d, 7)) w.push(d); out += w.reverse().map(d => { const e = C.addDays(d, 6), now = C.today() >= d && C.today() <= e; return line('goWeek', d, `<span style="padding-left:26px">${dm(d)} to ${dm(e)}</span>`, '', C.totals(S, C.soFar(S, d, e)), now ? 'nowwk' : ''); }).join('') + `<button class="row" data-a="goMon" data-v="${m}"><span class="v grow" style="max-width:none">Open ${ymLabel(m)}</span></button>`; }
     return out;
   }).join('') || U.empty('No entries this year', 'book');
 }
 function summary(r, txs, t) {
-  const pr = range(C.ymAdd(ui.ym, -1)), pt = C.totals(S, C.inRange(S, pr.from, pr.to)), by = {}; let tr = 0;
+  const pr = range(C.ymAdd(ui.ym, -1)), pt = C.totals(S, C.soFar(S, pr.from, pr.to)), by = {}; let tr = 0;
   txs.forEach(x => { C.flows(S, x).forEach(f => { if (f.k === 'ex') { const k = C.kindOf(S, x.acc); const g = k === 'card' ? 'Card' : k === 'cash' || k === 'bank' || k === 'debit' ? 'Cash and bank' : 'Others'; by[g] = (by[g] || 0) + f.a; } }); if (x.k === 'tr') tr += x.a; });
   const tot = C.budgetTotal(S, ui.ym), wk = P.workTotals(txs), len = C.diffDays(r.from, r.to) + 1, on = C.today(), mark = on < r.from || on > r.to ? null : (C.diffDays(r.from, on) + 1) / len * 100, chg = pt.ex ? Math.round((t.ex - pt.ex) / pt.ex * 100) : null;
   const next = C.live(S, 'rep').flatMap(x => C.repDates(x, r.to).filter(d => d > on && d >= r.from && !S.recs.has(`rp_${x.id}_${d}`)).map(d => ({ d, x: x.tpl }))).sort((a, b) => a.d < b.d ? -1 : 1);
@@ -153,7 +153,7 @@ function summary(r, txs, t) {
 function budget(per) {
   if (ui.per !== 'M' && ui.per !== 'Y') return `<div class="empty">${ico('target')}<div>Budgets are monthly. Choose Monthly or Yearly to see them.</div></div>`;
   const yms = ui.per === 'M' ? [ui.at] : [...Array(12)].map((_, i) => `${ui.at.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`), sum = f => yms.reduce((s, y) => s + f(y), 0);
-  const g = C.byCat(S, C.inRange(S, per.from, per.to), 'ex'), used = Object.fromEntries(g.rows.map(r => [r.id, r.a])), total = sum(y => C.budgetTotal(S, y)), on = C.today(), mark = on < per.from || on > per.to ? null : (C.diffDays(per.from, on) + 1) / (C.diffDays(per.from, per.to) + 1) * 100;
+  const g = C.byCat(S, C.soFar(S, per.from, per.to), 'ex'), used = Object.fromEntries(g.rows.map(r => [r.id, r.a])), total = sum(y => C.budgetTotal(S, y)), on = C.today(), mark = on < per.from || on > per.to ? null : (C.diffDays(per.from, on) + 1) / (C.diffDays(per.from, per.to) + 1) * 100;
   const cs = C.live(S, 'cat').filter(c => c.k === 'ex' && !c.par).map(c => ({ ...c, b: sum(y => C.budgetFor(S, c.id, y)) })).filter(c => c.b);
   if (!total && !cs.length) return `<div class="empty">${ico('target')}<div>You have no budget yet.${g.sum ? ` Spent so far: ${esc(money(g.sum))}.` : ''}</div><button class="btn o" data-a="go" data-v="budgets" style="margin:16px auto 0;max-width:220px">Set a budget</button></div>`;
   return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><span><span class="mut sm">${g.sum > total ? 'Over budget by' : 'Remaining'}</span><br><span style="font-size:25px" class="num">${esc(money(Math.abs(total - g.sum)))}</span></span><button class="chip" data-a="go" data-v="budgets" style="margin:0">Budget settings</button></div>${budBar(g.sum, total, mark)}<div class="kv"><span>Spent ${esc(money(g.sum))}</span><b>of ${esc(money(total))}</b></div></div>${cs.map(c => `<button class="row" data-a="catStat" data-v="${c.id}" style="display:block"><span style="display:flex;justify-content:space-between;margin-bottom:8px"><span>${catIcon(c)}${esc(c.name)}</span><span class="mut num">${esc(money(c.b))}</span></span>${budBar(used[c.id] || 0, c.b, mark)}<span class="kv sm" style="padding-bottom:0"><span>${esc(money(used[c.id] || 0))}</span><b>${(used[c.id] || 0) > c.b ? 'Over by ' + esc(money(used[c.id] - c.b)) : esc(money(c.b - (used[c.id] || 0))) + ' left'}</b></span></button>`).join('')}`;
@@ -188,14 +188,14 @@ Object.assign(U.acts, {
   },
   async perDates() { if (await askDates()) drawMain(); },
   goMon(v) { ui.ym = v; ui.tab = 'trans'; ui.sub = 'daily'; drawMain(); }, openMon(v) { ui.open.has(v) ? ui.open.delete(v) : ui.open.add(v); drawMain(); },
-  goWeek: v => P.list(`${dm(v)} to ${dm(C.addDays(v, 6))}`, () => C.inRange(S, v, C.addDays(v, 6))),
+  goWeek: v => P.list(`${dm(v)} to ${dm(C.addDays(v, 6))}`, () => C.soFar(S, v, C.addDays(v, 6))),
   day: v => P.day(v), add: () => openEntry({ date: ui.ym === thisYm() ? C.today() : range(ui.ym).from }), addOn: v => ui.sel || openEntry({ date: v }),
   tx(v) { if (ui.sel && !U.stack.length) { ui.sel.has(v) ? ui.sel.delete(v) : ui.sel.add(v); if (!ui.sel.size) ui.sel = null; drawMain(); } else openTxMenu(v); },
   selOff() { ui.sel = null; drawMain(); },
   async selDel() { const ids = C.withDeposit(S, [...ui.sel]); if (!await U.confirm(`Delete ${ids.length} ${ids.length === 1 ? 'entry' : 'entries'}?`, ids.length > ui.sel.size ? 'Refundable parts that belong to them are included.' : '')) return; ui.sel = null; await St.remove(...ids); U.toast('Deleted', () => St.write(ids.map(id => ({ id, x: 0 })))); },
   async selCopy() { const f = await U.form('Copy to another date', [{ n: 'd', l: 'Date', t: 'date', v: C.today() }], 'Copy', { check: v => C.validDate(v.d) ? '' : 'Choose a date.' }); if (!f) return; const ids = [...ui.sel]; ui.sel = null; await St.write(ids.map((id, i) => { const { id: _, rep, inst, ...x } = C.get(S, id); return { id: St.uid('t'), t: 'tx', d: { ...x, date: f.d, c: Date.now() + i } }; })); U.toast('Copied'); },
   go: v => P[v](), acc: v => P.account(v), collect: v => collect(v), dep: v => P.deposit(v), depBack: v => P.depBack(v), newAcc: () => P.accForm(), memo: v => P.memo(v), search: () => P.search(), filter: () => P.filter(), bookmarks: () => P.bookmarks(), worth: () => P.worth(),
-  catStat: v => P.catStat(v, ui.per === 'T' ? 'M' : ui.per, ui.at, ui.k), noteTx(v) { const p = periodOf(), k = ui.k; P.list(v, () => C.inRange(S, p.from, p.to).filter(x => (x.note || 'No note') === v && C.flows(S, x).some(f => f.k === k))); },
+  catStat: v => P.catStat(v, ui.per === 'T' ? 'M' : ui.per, ui.at, ui.k), noteTx(v) { const p = periodOf(), k = ui.k; P.list(v, () => C.soFar(S, p.from, p.to).filter(x => (x.note || 'No note') === v && C.flows(S, x).some(f => f.k === k))); },
   excel: () => { const r = range(ui.ym); P.excel(r.from, r.to, ui.ym); },
 });
 async function askDates() { const f = await U.form('Period', [{ n: 'a', l: 'From', t: 'date', v: ui.from || range(thisYm()).from }, { n: 'b', l: 'To', t: 'date', v: ui.to || C.today() }], 'Show', { check: v => !C.validDate(v.a) || !C.validDate(v.b) ? 'Choose both dates.' : v.a > v.b ? 'The start date must be before the end date.' : '' }); if (f) { ui.from = f.a; ui.to = f.b; } return f; }
