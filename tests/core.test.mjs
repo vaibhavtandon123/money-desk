@@ -111,3 +111,12 @@ test('collect and card limit', () => {
   S.tx({ k: 'tr', a: 9000000, acc: 'acc_bank', to: 'u', date: '2027-01-25' }); assert.equal(C.toCollect(S, '2027-01-25').length, 0, 'a separate loan is not an EMI');
   S.tx({ k: 'ex', a: 5000000, acc: 'acc_card', date: '2027-01-25' }); assert.equal(C.cardLimit(S, 'acc_card', '2027-01-25').lv, 'hi'); assert.equal(C.cardLimit(S, 'acc_bank'), null);
 });
+
+test('refundable deposit', () => {
+  const S = mk(); C.put(S, { id: 'acc_dep', t: 'acc', u: 2, d: { grp: 'grp_other', name: 'To get back' } }); const on = '2027-01-31', B = () => { const b = C.balances(S, on); return [b.acc_bank || 0, b.acc_dep || 0]; }, T = () => C.totals(S, C.live(S, 'tx'));
+  const e = S.tx({ k: 'ex', a: 260000, acc: 'acc_bank', cat: 'cat_ex2', date: '2027-01-02' }); C.put(S, { id: 'dp_' + e, t: 'tx', u: 2, d: { k: 'tr', dep: 1, exp: e, a: 100000, acc: 'acc_bank', to: 'acc_dep', date: '2027-01-02', note: 'Car rental' } });
+  assert.deepEqual(B(), [-360000, 100000]); assert.equal(T().ex, 260000); assert.equal(C.worth(S, on).total, -260000); assert.equal(C.deposits(S)[0].left, 100000);
+  const b = S.tx({ k: 'tr', a: 70000, acc: 'acc_dep', to: 'acc_bank', dpf: 'dp_' + e, date: '2027-01-05' }); assert.equal(T().in, 0); assert.equal(C.deposits(S)[0].left, 30000);
+  const l = S.tx({ k: 'ex', a: 30000, acc: 'acc_dep', cat: 'cat_ex2', dpf: 'dp_' + e, date: '2027-01-05' }); assert.deepEqual(B(), [-290000, 0]); assert.equal(T().ex, 290000); assert.equal(C.deposits(S)[0].left, 0);
+  assert.deepEqual(C.withDeposit(S, [e]).sort(), [e, 'dp_' + e, b, l].sort());
+});

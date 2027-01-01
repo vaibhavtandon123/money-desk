@@ -1,6 +1,6 @@
 // Add and edit screen for income, expenses and transfers.
 import * as C from './core.js'; import * as St from './store.js'; import * as U from './ui.js';
-import { set, money, accName, accs, dLabel } from './app.js';
+import { set, money, accName, accs, dLabel } from './app.js'; import { expenseWrites } from './dep.js';
 const { S } = St, { $, esc, ico, ib } = U;
 const exprOf = a => a ? String(a / 100) : '';
 
@@ -8,6 +8,8 @@ export function openEntry(init = {}, opt = {}) {
   const last = St.dev.get('last', {}), isNew = !init.id, pick = id => id && C.get(S, id) ? id : '';
   const f = { k: 'ex', date: C.today(), time: set().timeInput && isNew ? C.nowTime() : '', note: '', desc: '', tags: [], photos: [], rep: null, n: 0, ...structuredClone(init) };
   f.acc ||= pick(last[f.k + 'a']); f.expr = f.fa ? exprOf(f.fa) : exprOf(f.a); f.feeE = exprOf(f.fee); f.cur = f.fc || '';
+  const dep0 = C.depOf(S, init.id), used0 = dep0 ? C.deposits(S).find(x => x.id === dep0.id) : null; if (dep0) f.expr = exprOf(f.a + dep0.a); f.rfE = exprOf(dep0?.a || f.rf); delete f.rf;
+  const rf = () => f.k === 'ex' ? Math.abs(C.calc(f.rfE) || 0) : 0, canRf = () => f.k === 'ex' && !f.cur && !f.rep && !(f.n > 1) && !f.inst && !opt.book && !opt.repId;
   if (f.tplRep) f.rep = f.tplRep;
   let on = '', drawer = '', dirty = false, saving = false, autoCat = false, full = !set().simple || !!(f.desc || f.photos.length || f.tags.length || f.client || f.wk !== undefined || f.fee || f.rep || f.fa || opt.repId);
   const kindTitle = () => ({ in: 'Income', ex: 'Expense', tr: 'Transfer' })[f.k], order = () => f.k === 'tr' ? ['amt', 'acc', 'to', 'note'] : set().order === 'amount' ? ['amt', 'cat', 'acc', 'note'] : ['acc', 'cat', 'amt', 'note'];
@@ -27,7 +29,8 @@ export function openEntry(init = {}, opt = {}) {
       const wk = f.wk ?? !!(f.cat && C.get(S, f.cat)?.wk), person = f.k === 'tr' && [f.acc, f.to].some(a => a && C.kindOf(S, a) === 'person');
       return `<div class="kinds">${[['in', 'Income'], ['ex', 'Expense'], ['tr', 'Transfer']].map(([k, l]) => `<button class="k${k}" data-a="kind" data-v="${k}" aria-pressed="${f.k === k}">${l}</button>`).join('')}</div>
       ${opt.book || opt.repId ? '' : `<div class="ef"><span class="l">Date</span><div class="f"><span class="dt">${dLabel(f.date)}<input type="date" data-i="date" value="${f.date}" aria-label="Date"></span>${set().timeInput ? `<span class="dt mut">${f.time || '--:--'}<input type="time" data-i="time" value="${f.time}" aria-label="Time"></span>` : ''}<span class="grow"></span>${(isNew || f.tplRep) && full ? `<button class="chip" style="margin:0" data-a="rep" aria-label="Repeat or installments">${ico('repeat')}${esc(repText())}</button>` : f.inst ? `<span class="mut sm">${f.inst.i} of ${f.inst.n}</span>` : ''}</div></div>`}
-      ${field('amt', 'Amount', amtText(), f.k === 'tr' && full ? `<button class="chip" style="margin:0" data-a="fld" data-v="fee">${f.feeE ? 'Fee ' + esc(f.feeE) : 'Fee'}</button>` : '')}
+      ${field('amt', 'Amount', amtText(), f.k === 'tr' && full ? `<button class="chip" style="margin:0" data-a="fld" data-v="fee">${f.feeE ? 'Fee ' + esc(f.feeE) : 'Fee'}</button>` : canRf() || rf() ? `<button class="chip" style="margin:0" data-a="fld" data-v="rf" aria-pressed="${!!rf()}">Refundable</button>` : '')}
+      ${rf() && amt() != null ? `<p class="sm ${rf() > amt() ? 'ex' : 'mut'}" style="padding:6px 16px 2px;margin:0">${rf() > amt() ? 'The refundable part is more than the amount.' : `${esc(money(amt() - rf()))} is spending. ${esc(money(rf()))} comes back to you.`}</p>` : ''}
       ${f.k === 'tr' ? field('acc', 'From', f.acc && accName(f.acc), ib('repeat', 'swap', 'Swap accounts')) + field('to', 'To', f.to && accName(f.to)) : field('cat', 'Category', catName()) + field('acc', 'Account', f.acc && accName(f.acc))}
       <div class="ef"><span class="l">Note</span><div class="f"><input data-i="note" value="${esc(f.note)}" maxlength="200" aria-label="Note" autocomplete="off" enterkeyhint="done"></div></div><div class="sugs" id="sugs"></div>
       ${person ? `<p class="mut sm" style="padding:4px 16px;margin:0">Lending is a transfer, so it does not count as income or spending.</p>` : ''}
@@ -48,9 +51,9 @@ export function openEntry(init = {}, opt = {}) {
       const o = $('.f.on', el); o?.scrollIntoView({ block: 'nearest' });
     },
     acts: {
-      kind(v) { if (f.k === v) return; f.k = v; f.cat = ''; delete f.wk; if (isNew) f.acc = pick(last[v + 'a']) || f.acc; dirty = true; go(drawer === 'cat' || drawer === 'to' ? '' : on); },
+      kind(v) { if (f.k === v) return; f.k = v; f.cat = ''; delete f.wk; if (isNew) f.acc = pick(last[v + 'a']) || f.acc; dirty = true; go(['cat', 'to', 'rf', 'fee'].includes(drawer) ? '' : on); },
       full() { full = true; page.draw(); }, fld(v) { go(v); }, close() { go(''); },
-      key(v) { const n = on === 'fee' ? 'feeE' : 'expr'; key(n, v); },
+      key(v) { const n = on === 'fee' ? 'feeE' : on === 'rf' ? 'rfE' : 'expr'; key(n, v); },
       setCat(v) { autoCat = false; const c = C.get(S, v), kids = set().subcat && C.live(S, 'cat').some(x => x.par === v); f.cat = v; if (c && f.wk === undefined && !c.wk) delete f.client; dirty = true; if (kids && !c.par) { open = v; page.draw(); } else next('cat'); },
       catUp() { open = ''; page.draw(); },
       setAcc(v) { f[drawer] = v; dirty = true; next(drawer); }, swap() { [f.acc, f.to] = [f.to, f.acc]; dirty = true; page.draw(); },
@@ -65,14 +68,15 @@ export function openEntry(init = {}, opt = {}) {
       async photo() { const file = await U.pickFile('image/*'); if (!file) return; f.photos.push(await St.putPhoto(await shrink(file))); dirty = true; page.draw(); },
       async seePhoto(v) { const d = await St.getPhoto(v); if (!d) return U.toast('This photo is still on your other device.'); U.push({ keep: true, title: 'Photo', right: () => ib('trash', 'rm', 'Remove photo'), body: () => `<img src="${d}" alt="Receipt" style="width:100%;display:block">`, acts: { rm() { f.photos = f.photos.filter(p => p !== v); dirty = true; U.back(); page.draw(); } } }); },
       async rep() {
+        if (rf()) return U.toast('An entry with a refundable part cannot repeat.');
         const v = await U.sheet('Repeat', [{ l: 'Does not repeat', v: '-', on: !f.rep && !f.n }, ...Object.entries(C.FREQ).map(([v, l]) => ({ v, l, on: f.rep?.freq === v })), ...(f.k === 'ex' ? [{ l: 'Installments', v: '#', on: f.n > 1 }] : [])]); if (!v) return; dirty = true;
         if (v === '-') { f.rep = null; f.n = 0; } else if (v === '#') { const r = await U.form('Installments', [{ n: 'n', l: 'Months', t: 'number', v: f.n || 3 }], 'Set', { text: 'The amount is split equally over these months.', check: x => +x.n >= 2 && +x.n <= 60 && Number.isInteger(+x.n) ? '' : 'Enter a number from 2 to 60.' }); if (r) { f.n = +r.n; f.rep = null; } } else { f.rep = { freq: v }; f.n = 0; } page.draw();
       },
       save: () => save(false), more: () => save(true),
-      async del() { if (!await U.confirm('Delete this entry?')) return; saving = true; const id = f.id; U.backBy(1); await St.remove(id); U.toast('Deleted', () => St.write([{ id, x: 0 }])); },
-      dup() { const { id, date, time, inst, rep, c, photos, ...x } = C.get(S, f.id); page.leave = true; U.back(); setTimeout(() => openEntry(x), 60); },
+      async del() { const ids = C.withDeposit(S, [f.id]); if (!await U.confirm('Delete this entry?', ids.length > 1 ? 'Its refundable part is deleted too.' : '')) return; saving = true; U.backBy(1); await St.remove(...ids); U.toast('Deleted', () => St.write(ids.map(id => ({ id, x: 0 })))); },
+      dup() { const { id, date, time, inst, rep, c, photos, ...x } = C.get(S, f.id); if (dep0) { x.a += dep0.a; x.rf = dep0.a; } page.leave = true; U.back(); setTimeout(() => openEntry(x), 60); },
       async book() { const d = clean(); if (!d.a && !d.cat && !d.note) return U.toast('Fill in something to bookmark first.'); const { date, time, photos, inst, rep, c, ...t } = d; await St.save('bmk', { ...t, o: Date.now() }); U.toast('Bookmark saved'); },
-      async cur() { const cs = C.live(S, 'cur'); if (!cs.length) return U.info('Other currencies', 'Add a currency in Settings, Other currencies. You can then use it here.'); const v = await U.sheet('Currency', [{ l: set().currency, v: '-', on: !f.cur }, ...cs.map(c => ({ l: `${c.code}  (1 = ${set().symbol} ${c.rate})`, v: c.code, on: c.code === f.cur }))]); if (v) { f.cur = v === '-' ? '' : v; dirty = true; page.draw(); } },
+      async cur() { if (rf()) return U.toast('Refundable works only in your main currency.'); const cs = C.live(S, 'cur'); if (!cs.length) return U.info('Other currencies', 'Add a currency in Settings, Other currencies. You can then use it here.'); const v = await U.sheet('Currency', [{ l: set().currency, v: '-', on: !f.cur }, ...cs.map(c => ({ l: `${c.code}  (1 = ${set().symbol} ${c.rate})`, v: c.code, on: c.code === f.cur }))]); if (v) { f.cur = v === '-' ? '' : v; dirty = true; page.draw(); } },
     },
   });
   let open = '';
@@ -87,7 +91,7 @@ export function openEntry(init = {}, opt = {}) {
   }
   function panel() {
     const ph = (t, x = '') => `<div class="ph"><span>${t}</span><span style="display:flex;align-items:center">${x}${ib('x', 'close', 'Close')}</span></div>`;
-    if (drawer === 'amt' || drawer === 'fee') { const K = [['+', 'op'], ['−', 'op'], ['×', 'op'], ['÷', 'op'], 7, 8, 9, ['='], 4, 5, 6, ['.'], 1, 2, 3, ['<'], '00', 0, '000', ['ok', 'ok']]; return `<div class="panel">${ph(drawer === 'fee' ? 'Transfer fee' : 'Amount', drawer === 'amt' && f.k !== 'tr' ? `<button class="chip" style="margin:0" data-a="cur">${esc(f.cur || set().currency)}</button>` : '')}<div class="keys">${K.map(k => { const [v, c = ''] = Array.isArray(k) ? k : [k]; return `<button class="${c}" data-a="key" data-v="${v}" aria-label="${v === '<' ? 'Delete' : v === 'ok' ? 'Done' : v}">${v === '<' ? `<span style="display:inline-block;vertical-align:middle">${ico('back')}</span>` : v === 'ok' ? 'Done' : v}</button>`; }).join('')}</div></div>`; }
+    if (drawer === 'amt' || drawer === 'fee' || drawer === 'rf') { const K = [['+', 'op'], ['−', 'op'], ['×', 'op'], ['÷', 'op'], 7, 8, 9, ['='], 4, 5, 6, ['.'], 1, 2, 3, ['<'], '00', 0, '000', ['ok', 'ok']]; return `<div class="panel">${ph(drawer === 'fee' ? 'Transfer fee' : drawer === 'rf' ? 'How much comes back?' : 'Amount', drawer === 'amt' && f.k !== 'tr' ? `<button class="chip" style="margin:0" data-a="cur">${esc(f.cur || set().currency)}</button>` : '')}<div class="keys">${K.map(k => { const [v, c = ''] = Array.isArray(k) ? k : [k]; return `<button class="${c}" data-a="key" data-v="${v}" aria-label="${v === '<' ? 'Delete' : v === 'ok' ? 'Done' : v}">${v === '<' ? `<span style="display:inline-block;vertical-align:middle">${ico('back')}</span>` : v === 'ok' ? 'Done' : v}</button>`; }).join('')}</div></div>`; }
     if (drawer === 'cat') { const cs = C.live(S, 'cat').filter(c => c.k === f.k && (open ? c.par === open : !c.par)), o = open && C.get(S, open); return `<div class="panel">${ph(o ? esc(o.name) : 'Category', (o ? ib('left', 'catUp', 'All categories') : '') + ib('edit', 'go', 'Edit categories', f.k === 'in' ? 'catsIn' : 'catsEx'))}<div class="grid">${o ? `<button class="${f.cat === open ? 'on' : ''}" data-a="catOnly" data-v="${open}">${esc(o.icon)} ${esc(o.name)}</button>` : ''}${cs.map(c => `<button class="${f.cat === c.id ? 'on' : ''}" data-a="setCat" data-v="${c.id}"><span>${esc(c.icon || '')}</span>${esc(c.name)}${!open && set().subcat && C.live(S, 'cat').some(x => x.par === c.id) ? ' ›' : ''}</button>`).join('')}</div></div>`; }
     const list = accs((a, g) => !a.hidden && (f.k === 'tr' ? !(g.kind === 'debit' && a.link) : g.kind !== 'person' || f.acc === a.id)); let g0 = '';
     return `<div class="panel">${ph(f.k === 'tr' ? (drawer === 'to' ? 'To' : 'From') : 'Account', ib('plus', 'newAcc', 'Add account'))}<div class="grid">${list.map(a => { const h = a.grp !== g0 ? `<div class="gh">${esc(C.get(S, g0 = a.grp)?.name)}</div>` : ''; return `${h}<button class="${f[drawer] === a.id ? 'on' : ''}" data-a="setAcc" data-v="${a.id}">${esc(a.name)}</button>`; }).join('')}</div></div>`;
@@ -108,9 +112,11 @@ export function openEntry(init = {}, opt = {}) {
     if (amt() == null) return go('amt'), bad('Check the amount.');
     if (!opt.book) {
       if (!d.a) return go('amt'), bad('Enter an amount.'); if (d.a > 1e13) return bad('This amount is too large.');
-      if (d.k !== 'tr' && !d.cat) return go('cat'), bad('Choose a category.'); if (!d.acc) return go('acc'), bad(d.k === 'tr' ? 'Choose the account the money leaves.' : 'Choose an account.');
+      if (d.k !== 'tr' && !d.cat && !(rf() && rf() === d.a)) return go('cat'), bad('Choose a category.'); if (!d.acc) return go('acc'), bad(d.k === 'tr' ? 'Choose the account the money leaves.' : 'Choose an account.');
       if (d.k === 'tr') { if (!d.to) return go('to'), bad('Choose where the money goes.'); if (C.realAcc(S, d.acc) === C.realAcc(S, d.to)) return go('to'), bad('Choose two different accounts.'); }
     }
+    const r = opt.book || opt.repId ? 0 : rf(); if (C.calc(f.rfE) == null) return go('rf'), bad('Check the refundable amount.'); if (r > d.a) return go('rf'), bad('The refundable part is more than the amount.');
+    if (used0 && r < used0.back + used0.lost) return bad(`${money(used0.back + used0.lost)} of the refundable part is already recorded.`);
     saving = true;
     try {
       if (opt.book) await St.write([{ id: opt.book, d: { ...d, o: init.o } }]);
@@ -119,13 +125,14 @@ export function openEntry(init = {}, opt = {}) {
         St.dev.set('last', { ...St.dev.get('last', {}), [d.k + 'a']: d.acc });
         if (isNew && f.rep) { const { date, c, ...tpl } = d; await St.save('rep', { start: date, freq: f.rep.freq, tpl }); await St.runDue(); if (date > C.today()) U.toast(`Will be added on ${dLabel(date)}`); }
         else if (isNew && f.n > 1) { const g = St.uid('g'); await St.write(C.splitInstallments(d.a, f.n).map((a, i) => ({ id: St.uid('t') + i, t: 'tx', d: { ...d, a, date: C.addMonths(d.date, i), inst: { i: i + 1, n: f.n, g, sum: d.a } } }))); }
+        else if (r || dep0) await St.write(expenseWrites(d, f.id || St.uid('t'), r));
         else await St.save('tx', d, f.id || St.uid('t'));
       }
     } catch (x) { saving = false; throw x; }
-    if (again) { Object.assign(f, { expr: '', feeE: '', note: '', desc: '', cat: '', tags: [], photos: [], rep: null, n: 0, client: '', c: 0 }); delete f.wk; saving = dirty = autoCat = false; go(order()[0]); U.toast('Saved'); }
+    if (again) { Object.assign(f, { expr: '', feeE: '', rfE: '', note: '', desc: '', cat: '', tags: [], photos: [], rep: null, n: 0, client: '', c: 0 }); delete f.wk; saving = dirty = autoCat = false; go(order()[0]); U.toast('Saved'); }
     else { U.back(); if (!(isNew && f.rep && d.date > C.today())) U.toast('Saved'); }
   }
-  const kd = e => { if (U.stack[U.stack.length - 1] !== page || U.isOver() || !(drawer === 'amt' || drawer === 'fee') || /INPUT|TEXTAREA/.test(document.activeElement.tagName) || e.metaKey || e.ctrlKey) return; const k = { Enter: 'ok', Backspace: '<', '*': '×', '/': '÷', '-': '−', ',': '.' }[e.key] || e.key; if (/^([0-9.+−×÷=<]|ok)$/.test(k)) { e.preventDefault(); page.acts.key(k); } };
+  const kd = e => { if (U.stack[U.stack.length - 1] !== page || U.isOver() || !['amt', 'fee', 'rf'].includes(drawer) || /INPUT|TEXTAREA/.test(document.activeElement.tagName) || e.metaKey || e.ctrlKey) return; const k = { Enter: 'ok', Backspace: '<', '*': '×', '/': '÷', '-': '−', ',': '.' }[e.key] || e.key; if (/^([0-9.+−×÷=<]|ok)$/.test(k)) { e.preventDefault(); page.acts.key(k); } };
   addEventListener('keydown', kd); const c0 = page.closed; page.closed = () => { c0(); removeEventListener('keydown', kd); };
   if (isNew || opt.start) { const s = order().find(x => !filled(x)); go(opt.start || (s === 'note' ? '' : s)); }
   return page;
@@ -136,6 +143,7 @@ const subscribe = f => { subscribers.add(f); return () => subscribers.delete(f);
 export async function openTxMenu(id) {
   const x = C.get(S, id); if (!x) return;
   if (x.k === 'adj') { const v = await U.form('Balance change', [{ n: 'date', l: 'Date', t: 'date', v: x.date }, { n: 'a', l: 'Amount', t: 'money', v: x.a / 100 }], 'Save', { extra: 'Delete', text: accName(x.acc), check: v => C.validDate(v.date) ? '' : 'Choose a date.' }); if (!v) return; if (v._extra) { await St.remove(id); return U.toast('Deleted', () => St.write([{ id, x: 0 }])); } return St.patch(id, { date: v.date, a: C.parseAmt(v.a) }); }
+  if (x.dep) return U.acts.dep(id); if (x.dpf) return U.acts.depBack(id);
   openEntry(x);
 }
 async function shrink(file) {

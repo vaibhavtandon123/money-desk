@@ -254,6 +254,20 @@ export function cardLimit(S, id, now = today()) {
 }
 export function splitInstallments(a, n) { const b = Math.floor(a / n); return Array.from({ length: n }, (_, i) => i ? b : a - b * (n - 1)); }
 
+/* ---------- refundable deposits ----------
+   dep marks the transfer to "To get back". exp is the expense it was paid with. dpf on an entry says which deposit came back or was lost */
+export const DEP = 'acc_dep';
+export const depOf = (S, expId) => expId ? live(S, 'tx').find(x => x.dep && x.exp === expId) || null : null;
+export function deposits(S) {
+  const by = {}; for (const x of live(S, 'tx')) if (x.dpf) (by[x.dpf] ||= []).push(x); const sum = (l, k) => l.reduce((s, x) => s + (x.k === k ? x.a : 0), 0);
+  return live(S, 'tx').filter(x => x.dep).map(x => { const list = by[x.id] || [], back = sum(list, 'tr'), lost = sum(list, 'ex'); return { ...x, name: x.note || 'Deposit', list, back, lost, left: x.a - back - lost }; });
+}
+// Deleting an expense or a deposit takes everything that belongs to it along, so no balance is left over
+export function withDeposit(S, ids) {
+  const out = new Set(ids); for (const id of ids) { const d = depOf(S, id); if (d) out.add(d.id); }
+  for (const x of live(S, 'tx')) if (x.dpf && out.has(x.dpf)) out.add(x.id); return [...out];
+}
+
 /* ---------- budgets ---------- */
 export function budgetFor(S, cat, ym) { const b = get(S, 'bud_' + cat); return b ? (b.by?.[ym] ?? b.a ?? 0) : 0; }
 export function budgetTotal(S, ym) { const t = budgetFor(S, 'all', ym); return t || live(S, 'cat').filter(c => c.k === 'ex' && !c.par).reduce((s, c) => s + budgetFor(S, c.id, ym), 0); }
@@ -303,7 +317,7 @@ export function parseQuick(S, text, now = today(), last = {}) {
   if (cut(/ (day before yesterday|parso|parson) /)) date = addDays(now, -2); else if (cut(/ (yesterday|kal) /)) date = addDays(now, -1); else cut(/ (today|aaj) /);
   const MN = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' '), dm = cut(new RegExp(` (\\d{1,2})(?:st|nd|rd|th)? (${MN.join('|')})[a-z]* `)); if (dm) { let d = ymd(+now.slice(0, 4), MN.indexOf(dm[2]) + 1, +dm[1]); if (d > now) d = addMonths(d, -12); date = d; }
   let a = 0; const nums = [...t.matchAll(/ (\d+(?:\.\d+)?) ?(k|hazaa?r|thousand|lakh|lac|l|hundred|sau)?(?= )/g)]; if (nums.length) { const m = nums.reduce((p, q) => +q[1] * (NUMW[q[2]] || 1) > +p[1] * (NUMW[p[2]] || 1) ? q : p); a = Math.round(+m[1] * (NUMW[m[2]] || 1) * 100); t = t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length); }
-  const has = re => re.test(t), w = () => words(t), A = live(S, 'acc').filter(x => !x.hidden), first = kind => A.find(x => kindOf(S, x.id) === kind)?.id || '';
+  const has = re => re.test(t), w = () => words(t), A = live(S, 'acc').filter(x => !x.hidden && x.id !== DEP), first = kind => A.find(x => kindOf(S, x.id) === kind)?.id || '';
   const person = A.find(x => kindOf(S, x.id) === 'person' && w().includes(words(x.name)[0])); let acc = '', drop = [];
   const own = A.filter(x => kindOf(S, x.id) !== 'person').map(x => { const n = words(x.name); return { x, n: n.filter(q => !['bank', 'card', 'credit', 'debit', 'account'].includes(q) && w().includes(q)), all: n.every(q => w().includes(q)) }; }).filter(o => o.n.length || o.all);
   if (own.length) { const wantCard = has(/ card /), o = own.sort((p, q) => q.n.length - p.n.length || (wantCard ? (kindOf(S, q.x.id) === 'card') - (kindOf(S, p.x.id) === 'card') : 0))[0]; acc = o.x.id; drop = words(o.x.name); }

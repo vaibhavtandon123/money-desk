@@ -5,10 +5,10 @@ import { openEntry, openTxMenu } from './entry.js';
 import { P } from './pages.js';
 import { lockStart } from './lock.js';
 import { gate } from './auth.js';
-import { subStrip } from './subs.js'; import { collectStrip, collect } from './emi.js';
+import './dep.js'; import { subStrip } from './subs.js'; import { collectStrip, collect } from './emi.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -21,7 +21,7 @@ export const dLabel = d => `${WD[C.dow(d)]}, ${+d.slice(8)} ${MON[+d.slice(5, 7)
 export const dm = d => `${d.slice(8)}/${d.slice(5, 7)}`;
 export const range = ym => C.monthRange(ym, set().monthStart);
 export const thisYm = () => C.monthOf(C.today(), set().monthStart);
-export const accs = (f = () => true) => C.live(S, 'grp').flatMap(g => C.live(S, 'acc').filter(a => a.grp === g.id && f(a, g)));
+export const accs = (f = () => true) => C.live(S, 'grp').flatMap(g => C.live(S, 'acc').filter(a => a.grp === g.id && a.id !== C.DEP && f(a, g)));
 const catLabel = x => { const c = C.catInfo(S, x.cat), p = c.par && C.get(S, c.par); return { icon: c.icon || p?.icon || '▫️', name: c.name, par: p?.name }; };
 export function txRow(x, { bal, sel, date } = {}) {
   const tr = x.k === 'tr', c = tr ? { icon: '⇄', name: 'Transfer' } : x.k === 'adj' ? { icon: '⚖️', name: 'Balance' } : catLabel(x), fl = tr && C.flows(S, x).find(f => f.cat !== '_fee');
@@ -100,7 +100,7 @@ const V = {
   accs() {
     const w = C.worth(S), b = C.balances(S);
     const body = C.live(S, 'grp').map(g => {
-      const as = C.live(S, 'acc').filter(a => a.grp === g.id && !a.hidden); if (!as.length) return '';
+      const as = C.live(S, 'acc').filter(a => a.grp === g.id && !a.hidden && (a.id !== C.DEP || b[a.id])); if (!as.length) return '';
       if (g.kind === 'card') { const ci = as.map(a => C.cardInfo(S, a.id)); return `<div class="sec"><span style="align-self:flex-end">${esc(g.name)}</span><span class="two"><span><span class="sm">Balance payable</span><br>${M(ci.reduce((s, c) => s + c.payable, 0))}</span><span><span class="sm">Outstanding</span><br>${M(ci.reduce((s, c) => s + c.outst, 0))}</span></span></div>${as.map((a, i) => `<button class="row" data-a="acc" data-v="${a.id}"><span class="grow" style="min-width:0"><span class="el" style="display:block">${esc(a.name)}</span>${limLine(a.id)}</span><span class="two" style="display:flex;gap:16px">${M(ci[i].payable, ci[i].payable ? 'ex' : '')}${M(ci[i].outst)}</span></button>`).join('')}`; }
       const bal = a => b[C.realAcc(S, a.id)] || 0, own = as.filter(a => !(g.kind === 'debit' && a.link));
       return `<div class="sec"><span>${esc(g.name)}</span>${own.length ? M(own.reduce((s, a) => s + bal(a), 0)) : ''}</div>${as.map(a => `<button class="row" data-a="acc" data-v="${a.id}"><span class="grow"><span class="el" style="display:block">${esc(a.name)}</span>${g.kind === 'debit' && a.link ? `<span class="sm mut">Uses ${esc(accName(a.link))}</span>` : g.kind === 'person' && bal(a) ? `<span class="sm mut">${bal(a) > 0 ? 'Owes you' : 'You owe'}</span>` : ''}</span>${g.kind === 'debit' && a.link ? '' : M(bal(a), bal(a) < 0 ? 'ex' : g.kind === 'person' && bal(a) > 0 ? 'in' : '')}</button>`).join('')}`;
@@ -108,9 +108,9 @@ const V = {
     return `<header><div class="bar">${ib('line', 'worth', 'Net worth trend')}<h1>Accounts</h1><span class="sp"></span>${ib('edit', 'go', 'Edit accounts', 'accounts')}${ib('plus', 'newAcc', 'Add account')}</div></header>${totBar({ in: w.assets, ex: w.liab, net: w.total }, ['Assets', 'Liabilities', 'Total'])}<div class="scr">${body || U.empty('Add your first account', 'wallet')}</div>`;
   },
   more() {
-    const s = set(), u = St.user(), acc = St.syncOn(), sy = acc ? u.out ? 'Log in again' : { busy: 'Syncing', error: 'Problem' }[St.sync.state] || 'Synced' : 'Off', full = !s.simple, subM = C.subs(S).month, row = (i, l, a, v = '', d = '', dot = false) => `<button class="row" data-a="go" data-v="${a}">${ico(i)}<span class="grow"><span class="el" style="display:block">${l}</span>${d ? `<span class="sm mut el" style="display:block">${d}</span>` : ''}</span>${v ? `<span class="v">${esc(v)}</span>` : ''}${dot ? '<span class="dot"></span>' : ''}</button>`;
+    const s = set(), u = St.user(), acc = St.syncOn(), sy = acc ? u.out ? 'Log in again' : { busy: 'Syncing', error: 'Problem' }[St.sync.state] || 'Synced' : 'Off', full = !s.simple, subM = C.subs(S).month, depM = C.deposits(S).reduce((s, x) => s + Math.max(0, x.left), 0), row = (i, l, a, v = '', d = '', dot = false) => `<button class="row" data-a="go" data-v="${a}">${ico(i)}<span class="grow"><span class="el" style="display:block">${l}</span>${d ? `<span class="sm mut el" style="display:block">${d}</span>` : ''}</span>${v ? `<span class="v">${esc(v)}</span>` : ''}${dot ? '<span class="dot"></span>' : ''}</button>`;
     return `<header><div class="bar"><h1>Settings</h1><span class="sp"></span><button class="mut sm vb" data-a="go" data-v="news">${VERSION}</button></div></header><div class="scr">${row('user', acc ? esc(u.name) : 'Log in or create account', 'me', acc ? sy : '', acc ? esc(u.email) : 'Backups, and the same data on every device', acc && (u.out || !!u.bkErr))}${u?.admin ? row('shield', 'People', 'people', '', 'Accounts, passwords and access') : ''}${row('gift', "What's New", 'news', '', '', newsDot())}
-      <div class="sec">Every day</div>${row('cal', 'Pay Day', 'payday', '', 'Bills to pay this month')}${row('repeat', 'Subscriptions', 'subs', subM ? money(subM) : '', subM ? 'Each month, all together' : 'What renews, when and how much')}${row('people', 'Lending', 'lending', '', 'Money you gave or borrowed')}${row('brief', 'Work & Clients', 'work', '', 'Shoot income, costs and profit')}${row('scale', 'Balance check', 'check', '', 'Compare with your bank')}${full ? row('calc', 'Calculator', 'calc') : ''}
+      <div class="sec">Every day</div>${row('cal', 'Pay Day', 'payday', '', 'Bills to pay this month')}${row('repeat', 'Subscriptions', 'subs', subM ? money(subM) : '', subM ? 'Each month, all together' : 'What renews, when and how much')}${row('people', 'Lending', 'lending', '', 'Money you gave or borrowed')}${row('back', 'To get back', 'deposits', depM ? money(depM) : '', 'Deposits that are returned to you')}${row('brief', 'Work & Clients', 'work', '', 'Shoot income, costs and profit')}${row('scale', 'Balance check', 'check', '', 'Compare with your bank')}${full ? row('calc', 'Calculator', 'calc') : ''}
       <div class="sec">Setup</div>${row('wallet', 'Accounts and cards', full ? 'accSet' : 'accounts')}${row('cout', 'Expense categories', 'catsEx')}${row('cin', 'Income categories', 'catsIn')}${row('target', 'Budget', 'budgets')}${full ? row('repeat', 'Repeat', 'repeats') + row('tag', 'Tags', 'tags') + row('gear', 'Entry settings', 'entrySet', '', 'Month start, carry over, period and more') : ''}
       <div class="sec">App</div>${row('save', 'Backup', 'backup', '', 'Google Drive, Excel, import, restore')}${row('lock', 'Passcode', 'passcode', dev.get('pin') ? 'On' : 'Off')}${row('style', 'Style', 'style', { dark: 'Dark', light: 'Light', auto: 'Automatic' }[s.theme])}${row('bell', 'Daily reminder', 'reminder')}${full ? row('coin', 'Main currency', 'mainCur', `${s.currency} (${s.symbol})`) + row('coin', 'Other currencies', 'curs') : ''}${row('help', 'Help', 'help')}
       <div class="row">${ico('leaf')}<span class="grow">Simple mode<span class="sm mut" style="display:block">Hides options you rarely need</span></span><button class="sw" role="switch" aria-checked="${!full}" aria-label="Simple mode" data-a="simple"></button></div><div style="height:24px"></div></div>`;
@@ -189,9 +189,9 @@ Object.assign(U.acts, {
   day: v => P.day(v), add: () => openEntry({ date: ui.ym === thisYm() ? C.today() : range(ui.ym).from }), addOn: v => ui.sel || openEntry({ date: v }),
   tx(v) { if (ui.sel && !U.stack.length) { ui.sel.has(v) ? ui.sel.delete(v) : ui.sel.add(v); if (!ui.sel.size) ui.sel = null; drawMain(); } else openTxMenu(v); },
   selOff() { ui.sel = null; drawMain(); },
-  async selDel() { const ids = [...ui.sel]; if (!await U.confirm(`Delete ${ids.length} ${ids.length === 1 ? 'entry' : 'entries'}?`)) return; ui.sel = null; await St.remove(...ids); U.toast('Deleted', () => St.write(ids.map(id => ({ id, x: 0 })))); },
+  async selDel() { const ids = C.withDeposit(S, [...ui.sel]); if (!await U.confirm(`Delete ${ids.length} ${ids.length === 1 ? 'entry' : 'entries'}?`, ids.length > ui.sel.size ? 'Refundable parts that belong to them are included.' : '')) return; ui.sel = null; await St.remove(...ids); U.toast('Deleted', () => St.write(ids.map(id => ({ id, x: 0 })))); },
   async selCopy() { const f = await U.form('Copy to another date', [{ n: 'd', l: 'Date', t: 'date', v: C.today() }], 'Copy', { check: v => C.validDate(v.d) ? '' : 'Choose a date.' }); if (!f) return; const ids = [...ui.sel]; ui.sel = null; await St.write(ids.map((id, i) => { const { id: _, rep, inst, ...x } = C.get(S, id); return { id: St.uid('t'), t: 'tx', d: { ...x, date: f.d, c: Date.now() + i } }; })); U.toast('Copied'); },
-  go: v => P[v](), acc: v => P.account(v), collect: v => collect(v), newAcc: () => P.accForm(), memo: v => P.memo(v), search: () => P.search(), filter: () => P.filter(), bookmarks: () => P.bookmarks(), worth: () => P.worth(),
+  go: v => P[v](), acc: v => P.account(v), collect: v => collect(v), dep: v => P.deposit(v), depBack: v => P.depBack(v), newAcc: () => P.accForm(), memo: v => P.memo(v), search: () => P.search(), filter: () => P.filter(), bookmarks: () => P.bookmarks(), worth: () => P.worth(),
   catStat: v => P.catStat(v, ui.per === 'T' ? 'M' : ui.per, ui.at, ui.k), noteTx(v) { const p = periodOf(), k = ui.k; P.list(v, () => C.inRange(S, p.from, p.to).filter(x => (x.note || 'No note') === v && C.flows(S, x).some(f => f.k === k))); },
   excel: () => { const r = range(ui.ym); P.excel(r.from, r.to, ui.ym); },
 });
