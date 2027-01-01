@@ -130,3 +130,13 @@ test('long term money and quick add names', () => {
   let r = q('Dad medicine 200'); assert.deepEqual([r.k, r.note, r.cat], ['ex', 'Dad medicine', 'cat_ex10']); assert.equal(q('Dad 200').k, 'tr'); assert.equal(q('gave Dad 200 cash').to, 'dad'); assert.equal(q('Dad se 200 mila').acc, 'dad');
   r = q('got 25000 from Epic Studio in cash yesterday'); assert.deepEqual([r.client, r.acc], ['Epic Studio', 'acc_cash']); assert.equal(q('Got 25000 from client').client, undefined); assert.equal(q('got 50 cashback from amazon').client, undefined);
 });
+
+test('free to spend keeps card spending aside and knows whose it was', () => {
+  const S = mk(); C.put(S, { id: 'mum', t: 'acc', u: 2, d: { grp: 'grp_person', name: 'Mum' } }); const d = '2027-01-05', f = () => C.freeMoney(S, d);
+  S.tx({ k: 'adj', a: 100000, acc: 'acc_bank', date: '2027-01-01' }); S.tx({ k: 'adj', a: 5000, acc: 'acc_cash', date: '2027-01-01' }); assert.deepEqual([f().have, f().kept, f().free], [105000, 0, 105000]);
+  S.tx({ k: 'ex', a: 20000, acc: 'acc_card', cat: 'cat_ex0', date: '2027-01-02', c: 1 }); S.tx({ k: 'tr', a: 30000, acc: 'acc_card', to: 'mum', date: '2027-01-03', c: 2 });
+  assert.deepEqual([f().kept, f().free], [50000, 55000]); assert.deepEqual(f().cards[0].parts, [{ who: 'mum', a: 30000 }, { who: '', a: 20000 }]);
+  S.tx({ k: 'tr', a: 30000, acc: 'mum', to: 'acc_bank', date: '2027-01-04', c: 3 }); assert.deepEqual([f().have, f().kept, f().free], [135000, 50000, 85000]);
+  S.tx({ k: 'tr', a: 20000, acc: 'acc_bank', to: 'acc_card', date: '2027-01-04', c: 4 }); assert.deepEqual([f().kept, f().free, f().cards[0].parts], [30000, 85000, [{ who: 'mum', a: 30000 }]]);
+  S.tx({ k: 'tr', a: 30000, acc: 'acc_bank', to: 'acc_card', date: '2027-01-05', c: 5 }); assert.deepEqual([f().kept, f().free, f().cards.length], [0, 85000, 0]);
+});

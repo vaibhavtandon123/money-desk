@@ -110,6 +110,21 @@ export function worth(S, upto = today()) {
   return { assets: as, liab: li, total: as - li, long, all: as - li + long };
 }
 
+// Money you can use: cash and bank less what is already spent on cards. Payments clear the oldest card spending first, so what is open now is the newest
+export function freeMoney(S, now = today()) {
+  const b = balances(S, now), on = live(S, 'acc').filter(a => !a.noTotal && !a.hidden && !isLong(S, a)), kind = a => kindOf(S, a.id);
+  const have = on.filter(a => ['cash', 'bank', 'savings', 'prepaid'].includes(kind(a))).reduce((s, a) => s + (b[a.id] || 0), 0);
+  const cards = on.filter(a => kind(a) === 'card' && b[a.id] < 0).map(a => {
+    let left = -b[a.id]; const m = new Map(), by = (who, v) => m.set(who, (m.get(who) || 0) + v);
+    for (const x of live(S, 'tx').filter(x => x.date <= now).sort((p, q) => q.date.localeCompare(p.date) || (q.c || 0) - (p.c || 0))) {
+      if (left <= 0) break; const out = moves(S, x).reduce((s, [id, v]) => id === a.id && v < 0 ? s - v : s, 0); if (!out) continue;
+      const v = Math.min(left, out); by(x.k === 'tr' && kindOf(S, x.to) === 'person' ? x.to : '', v); left -= v;
+    }
+    if (left > 0) by('', left); return { id: a.id, name: a.name, a: -b[a.id], parts: [...m].map(([who, a]) => ({ who, a })).sort((p, q) => q.a - p.a) };
+  });
+  const kept = cards.reduce((s, c) => s + c.a, 0); return { have, kept, free: have - kept, cards };
+}
+
 /* ---------- income and expense lines ----------
    One place decides what counts as income or expense, so every screen shows the same totals. */
 export function flows(S, x) {
