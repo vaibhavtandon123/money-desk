@@ -5,9 +5,14 @@ import { inDays } from './subs.js'; import { collect } from './emi.js'; import {
 const { S } = St, { $, esc, ico, push, form, toast } = U;
 const btn = (l, a, c = '') => `<button class="btn ${c}" data-a="${a}">${l}</button>`, day = d => dLabel(d).slice(5, -5);
 
+// A backup that failed, or none for two days: told once, until one works again
+function backupRow() {
+  const u = St.user(); if (!St.syncOn() || !u || u.out || !u.bkAt && !u.bkErr) return []; const old = u.bkAt && Date.now() - u.bkAt > 50 * 36e5; if (!/Tap/.test(u.bkErr || '') && !old) return []; // while it is being tried again there is nothing to do
+  return [{ k: `bk:${u.bkAt || 0}`, on: C.today(), i: 'save', t: 'The backup did not finish', d: u.bkAt ? `Last good one: ${when(u.bkAt)}` : 'Tap to back up now', a: null, go: () => P.driveBk() }];
+}
 function items() {
   const seen = set().seen || {};
-  return [...C.toCollect(S).map(x => ({ k: x.list.map(i => `emi:${x.id}:${i.e.id}:${i.last}`).join('|'), on: x.on, i: 'people', t: `Collect from ${x.name}`, d: x.on > C.today() ? `Bill on ${day(x.on)}` : 'The bill is here', a: x.a, c: 'in', go: () => collect(x.id) })),
+  return [...backupRow(), ...C.toCollect(S).map(x => ({ k: x.list.map(i => `emi:${x.id}:${i.e.id}:${i.last}`).join('|'), on: x.on, i: 'people', t: `Collect from ${x.name}`, d: x.on > C.today() ? `Bill on ${day(x.on)}` : 'The bill is here', a: x.a, c: 'in', go: () => collect(x.id) })),
     ...C.subs(S).list.filter(s => s.soon).map(s => ({ k: `sub:${s.id}:${s.next}`, on: s.next, i: 'repeat', t: s.name, d: `Renews ${inDays(s.next)}, ${day(s.next)}`, a: s.tpl.a, c: '', go: () => P.sub(s.id) }))].filter(x => !seen[x.k]);
 }
 const free = () => !U.stack.length && !U.isOver() && $('#lock').hidden && $('#auth').hidden && document.visibilityState === 'visible';
@@ -18,7 +23,7 @@ export async function comingUp() {
     // Another device may have shown it already, so sync first
     if (St.syncOn() && !St.user().out) { St.syncNow(); for (let n = 0; n < 32 && St.sync.state === 'busy'; n++) await new Promise(ok => setTimeout(ok, 250)); }
     const l = items(); if (!l.length || !free()) return;
-    const v = U.pop(`<div class="sheet cu"><h2><span>Coming up</span><button class="ib" data-x aria-label="Close" title="Close">${ico('x')}</button></h2><div class="scr">${l.map((x, n) => `<button class="row" data-n="${n}">${ico(x.i)}<span class="grow"><span class="el" style="display:block">${esc(x.t)}</span><span class="sm mut el" style="display:block">${esc(x.d)}</span></span>${M(x.a, x.c)}</button>`).join('')}</div></div>`, e => { const r = e.target.closest('[data-n]'); if (r) v.close(+r.dataset.n); });
+    const v = U.pop(`<div class="sheet cu"><h2><span>${l[0].k.startsWith('bk:') ? 'Please check' : 'Coming up'}</span><button class="ib" data-x aria-label="Close" title="Close">${ico('x')}</button></h2><div class="scr">${l.map((x, n) => `<button class="row" data-n="${n}">${ico(x.i)}<span class="grow"><span class="el" style="display:block">${esc(x.t)}</span><span class="sm mut el" style="display:block">${esc(x.d)}</span></span>${x.a == null ? ico('right') : M(x.a, x.c)}</button>`).join('')}</div></div>`, e => { const r = e.target.closest('[data-n]'); if (r) v.close(+r.dataset.n); });
     const pick = await v.p, old = C.addDays(C.today(), -60), keep = Object.fromEntries(Object.entries(set().seen || {}).filter(([, d]) => d > old)); l.forEach(x => { keep[x.k] = C.today(); });
     await St.setPref({ seen: keep }); if (pick != null) l[pick].go();
   } finally { busy = false; }

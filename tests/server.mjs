@@ -2,10 +2,10 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import crypto from 'node:crypto';
 import { onRequestPost } from '../functions/api.js';
 const root = path.resolve(import.meta.dirname, '..'), port = +process.argv[2] || 8123;
-let shift = 0, n = 0; const items = {}, props = {}, cache = {}, mails = [], logs = [], trig = []; const nid = p => p + (++n) + crypto.randomBytes(6).toString('hex'), it = a => { let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; };
+let fail = 0, shift = 0, n = 0; const items = {}, props = {}, cache = {}, mails = [], logs = [], trig = []; const nid = p => p + (++n) + crypto.randomBytes(6).toString('hex'), it = a => { let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; };
 class Node { constructor(name, kind) { this.id = nid(kind); this.name = name; this.kind = kind; this.par = null; this.tr = false; items[this.id] = this; } getId() { return this.id; } getName() { return this.name; } getUrl() { return 'https://drive/' + this.id; } setTrashed(v) { this.tr = v; } isTrashed() { return this.tr; } moveTo(f) { this.par = f; return this; } getParents() { return it(this.par ? [this.par] : []); }
   kids(k, nm) { return Object.values(items).filter(x => x.par === this && !x.tr && (k === 'fld') === (x.kind === 'fld') && (nm == null || x.name === nm)); } getFoldersByName(nm) { return it(this.kids('fld', nm)); } createFolder(nm) { return new Node(nm, 'fld').moveTo(this); } getFiles() { return it(this.kids('file')); } getFilesByName(nm) { return it(this.kids('file', nm)); } createFile(b) { const f = new Node(b.n, 'file').moveTo(this); f.blob = b; return f; } getBlob() { return this.blob; }
-  makeCopy(nm, f) { const c = new Node(nm, 'file').moveTo(f); c.tabs = this.tabs.map(t => ({ name: t.name, rows: t.rows.map(r => [...r]) })); return c; } }
+  makeCopy(nm, f) { if (fail > 0) { fail--; throw new Error('Service error: Drive for someone@example.com "Secret name" 12345.67'); } const c = new Node(nm, 'file').moveTo(f); c.tabs = this.tabs.map(t => ({ name: t.name, rows: t.rows.map(r => [...r]) })); return c; } }
 const sheetOf = t => ({ setName(v) { t.name = v; }, getName: () => t.name, getMaxRows: () => 1e6, getLastRow: () => t.rows.length, setFrozenRows() {}, clearContents() { t.rows = []; }, insertRowsAfter() {}, deleteRow(r) { t.rows.splice(r - 1, 1); }, getRange: (r, c, h = 1, w = 1) => { const o = { setNumberFormat: () => o, setFontWeight: () => o, setValues(v) { if (v.length !== h || v.some(x => x.length !== w)) throw new Error(`range size mismatch ${v.length}x${v[0]?.length} in ${h}x${w}`); v.forEach((x, i) => t.rows[r - 1 + i] = x.map(y => typeof y === 'number' ? y : String(y))); return o; }, getValues: () => t.rows.slice(r - 1, r - 1 + h).map(x => [...x]) }; return o; } });
 const book = f => ({ getId: () => f.id, getSheets: () => f.tabs.map(sheetOf), getSheetByName: nm => { const t = f.tabs.find(x => x.name === nm); return t ? sheetOf(t) : null; }, insertSheet: nm => { const t = { name: nm, rows: [] }; f.tabs.push(t); return sheetOf(t); } });
 const top = new Node('My Drive', 'fld'), script = new Node('Money Desk', 'file').moveTo(top), get = id => { if (!items[id]) throw new Error('no file ' + id); return items[id]; };
@@ -24,6 +24,8 @@ http.createServer((q, s) => {
   if (u.pathname === '/_mail') return J(mails.map(m => ({ to: m.to, code: m.subject.slice(0, 6) })));
   if (u.pathname === '/_skip') { shift += +u.searchParams.get('s') * 1000; return J({ now: new D().toISOString() }); }
   if (u.pathname === '/_night') { G.nightly(); return J({ trig: trig.map(t => t.fn) }); }
+  if (u.pathname === '/_fail') { fail = +u.searchParams.get('n'); return J({ fail }); }
+  if (u.pathname === '/_trig') return J(trig.map(t => t.fn));
   if (u.pathname === '/_tree') return s.end(tree(top));
   if (u.pathname === '/_read') { const f = Object.values(items).filter(x => x.name === 'Money Desk readable copy' && !x.tr && x.par.par.name.includes(u.searchParams.get('u')))[0]; return J(Object.fromEntries(f.tabs.map(t => [t.name, t.rows]))); }
   if (u.pathname === '/_logs') return J(logs);

@@ -2,6 +2,7 @@
 import { okUser, okPw } from './auth.js';
 import * as C from './core.js'; import * as St from './store.js'; import * as U from './ui.js';
 import { catIcon } from './icons.js';
+import * as Log from './errlog.js';
 import { VERSION, set, money, M, accName, ymLabel, dLabel, dm, thisYm, accs, monNav, pickMonth, drawMain } from './app.js';
 import { openEntry } from './entry.js'; import { P, bkText } from './pages.js'; import { NEWS } from './news.js';
 const { S, dev } = St, { $, esc, ico, ib, push, form, sheet, toast } = U;
@@ -40,6 +41,16 @@ P.driveBk = () => {
   const p = push({ title: 'Nightly backup', body: () => `<div class="card"><div class="kv">Last backup<b class="${St.user().bkErr ? 'ex' : ''}">${bkText()}</b></div>${St.user().bkErr ? `<p class="ex" style="margin:4px 0 0">${esc(St.user().bkErr)}</p>` : ''}<div style="padding-top:12px">${btn('Back up now', 'now', '', 'o')}</div></div><p class="mut sm" style="padding:4px 16px 12px;margin:0">Every night around 12, Google Drive gets an updated readable copy and one full copy. If nothing changed that day, the last copy is kept. Copies from the last 30 days are kept, and the first one of each month is kept for good.</p><div class="sec">Full copies</div>${bad ? `<p class="ex" style="padding:0 16px">${esc(bad)}</p>` : !list ? U.skel(5) : list.map(b => row(b.name, 'rs', b.id, 'Restore')).join('') || '<p class="mut" style="padding:4px 16px">The first copy is made tonight.</p>'}`, acts: {
     async now() { await St.syncNow(); const m = await wait('Backing up. This takes a few seconds.', () => St.api('backupNow')); St.setUser({ ...St.user(), ...m }); toast('Backup saved'); load(); },
     async rs(id) { const b = list.find(x => x.id === id); if (!await U.confirm(`Restore ${b.name}?`, 'All your entries go back to how they were in this copy, on every device. A copy of what you have now is saved first.', 'Restore')) return; await St.syncNow(); const r = await wait('Restoring. This takes a few seconds.', () => St.api('restore', { id })); await St.syncNow(); toast(`Restored ${r.entries} entries`); load(); } } }); load();
+};
+
+/* ---------- problem log ---------- */
+P.problems = () => {
+  const adm = isAdmin() && St.syncOn(); let srv = null, bad = ''; const load = async a => { try { srv = await St.api('aErrs', a || {}); bad = ''; } catch (e) { bad = e.message; } if (U.stack.includes(p)) p.draw(); };
+  const line = x => `<div class="row"><span class="grow" style="min-width:0"><span style="display:block;overflow-wrap:anywhere">${esc(x.m)}</span><span class="sm mut" style="display:block">${esc([when(x.t), x.w, x.at && (x.w ? `line ${x.at}` : x.at), x.v, x.n > 1 ? `${x.n} times` : ''].filter(Boolean).join(' · '))}</span></span></div>`, none = '<p class="mut" style="padding:12px 16px;margin:0">No problems.</p>';
+  const p = push({ title: 'Problem log', body: () => `<p class="mut" style="padding:16px;margin:0">When something goes wrong, the kind of error and the place in the code are noted here. Your names, notes and amounts are never in it. If the app acts strangely, copy this and share it with whoever fixes the app.</p><div class="sec">This device</div>${Log.list().map(line).join('') || none}${adm ? `<div class="sec">Server</div>${bad ? `<p class="ex" style="padding:12px 16px;margin:0">${esc(bad)}</p>` : !srv ? U.skel(2) : srv.map(line).join('') || none}` : ''}`,
+    foot: () => `<div class="btns">${btn('Clear', 'cl', '', 'o')}${btn('Copy', 'cp')}</div>`, acts: {
+      async cp() { await navigator.clipboard.writeText([...Log.list().map(x => ['app', x]), ...(srv || []).map(x => ['server', x])].map(([s, x]) => `${new Date(x.t).toISOString()} ${s} ${x.v} ${x.w || ''} ${x.at} x${x.n} ${x.m}`).join('\n') || 'No problems'); toast('Copied'); },
+      async cl() { Log.wipe(); p.draw(); if (adm) await load({ wipe: 1 }); toast('Cleared'); } } }); if (adm) load();
 };
 
 /* ---------- people, for the admin ---------- */

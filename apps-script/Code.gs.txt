@@ -5,9 +5,8 @@
  *                      3. Full Backups    a dated copy from every night
  *                      4. Receipts        photos, by year and month
  * First time: choose "setup" in the function list, press Run, then Allow.
- * After that this project keeps itself up to date from GitHub. */
-var APP_VERSION = '1.9.0';
-var AUTO_SRC = 'https://raw.githubusercontent.com/vaibhavtandon123/money-desk/main/apps-script/Code.gs.txt';
+ * The code here is changed by hand only: paste it, save, then Deploy, Manage deployments, New version. */
+var APP_VERSION = '1.15.0';
 var TYPES = ['grp', 'acc', 'cat', 'tx', 'bud', 'bmk', 'rep', 'memo', 'tag', 'cur', 'set', 'bill'];
 var HEAD = ['id', 'type', 'updated', 'deleted', 'seq', 'json'];
 var UCOL = ['id', 'email', 'name', 'role', 'status', 'created', 'lastUsed', 'entries', 'salt', 'hash', 'must', 'epoch', 'folder', 'sheet', 'readable', 'bkAt', 'bkDay', 'bkSeq', 'bkErr', 'deletedAt', 'username', 'ks'];
@@ -53,7 +52,6 @@ function setup() {
 function triggers_() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('nightly').timeBased().atHour(0).nearMinute(0).everyDays(1).inTimezone(TZ).create();
-  ScriptApp.newTrigger('autoUpdate').timeBased().everyMinutes(10).create();
 }
 function newUser_(email, name, pw, role, username, ks) {
   var id = 'u' + Utilities.getUuid().replace(/-/g, '').slice(0, 14), salt = Utilities.getUuid(), f = child_(root_(), name.replace(/[\\\/:*?"|]/g, ' ') + ' (' + email + ')'), live = child_(f, SUB.live);
@@ -114,8 +112,8 @@ var OPEN_FN = {
   status: function () { return { open: openNow_(), v: APP_VERSION, ready: !!props_().getProperty('ADMIN_SHEET') }; },
   signup: function (a) {
     var e = mail_(a.email), n = str_(a.name, 60), us = users_(); if (!n) throw err_('Enter your name.'); pw_(a.pw); ks_(a.ks);
-    if (us.some(function (u) { return u.email === e; })) throw err_('This email already has an account. Log in, or use Forgot password.');
-    if (!openNow_()) throw err_('New accounts are closed right now. Contact the admin.'); if (us.length >= cap_()) throw err_('Money Desk is full right now. Contact the admin.');
+    if (!openNow_()) throw err_('New accounts are closed right now. Contact the admin.'); // first, so a closed app never tells who has an account
+    if (us.some(function (u) { return u.email === e; })) throw err_('This email already has an account. Log in, or use Forgot password.'); if (us.length >= cap_()) throw err_('Money Desk is full right now. Contact the admin.');
     var un = unameFree_(uname_(a.username)); code_('new', e, n, { name: n, pw: a.pw, un: un, ks: a.ks }); return { ok: 1 };
   },
   verify: function (a) {
@@ -182,6 +180,7 @@ function studioSync_(a, u) {
   if (out.length) props_().setProperty('Q:' + u.id, String(store_(data_(u), b.rows, out, seq_(u)))); var l = link_(u.id); l.at = t; l.n = ps.length; props_().setProperty('KU:' + u.id, JSON.stringify(l)); return n;
 }
 var ADMIN_FN = {
+  aErrs: function (a) { if (a.wipe) props_().deleteProperty('FAULTS'); return JSON.parse(props_().getProperty('FAULTS') || '[]'); },
   aList: function () { return { open: openNow_(), cap: cap_(), v: APP_VERSION, folder: root_().getUrl(), users: users_().map(function (u) { return { id: u.id, email: u.email, name: u.name, username: u.username || '', admin: u.role === 'admin', status: u.status, created: u.created, lastUsed: u.lastUsed, entries: Number(u.entries) || 0, bkAt: Number(u.bkAt) || 0, bkErr: u.bkErr, deletedAt: Number(u.deletedAt) || 0, first: !u.hash }; }), log: rows_(adm_('History'), LCOL).slice(-100).reverse().map(function (l) { return { when: l.when, what: l.what, who: l.who, by: l.by }; }) }; },
   aSet: function (a, me) { if ('open' in a) { props_().setProperty('OPEN', a.open ? '1' : '0'); log_(a.open ? 'New accounts opened' : 'New accounts closed', '', me.email); } if ('cap' in a) { var n = Math.round(Number(a.cap)); if (!(n >= 1 && n <= 500)) throw err_('Enter a number from 1 to 500.'); props_().setProperty('CAP', String(n)); log_('Account limit set to ' + n, '', me.email); } return { ok: 1 }; },
   aCode: function (a, me) { var u = target_(a.id); if (u.status !== 'active') throw err_('This account is not active.'); code_('pw', u.email, u.name); log_('Reset code sent', u.email, me.email); return { ok: 1 }; },
@@ -196,13 +195,21 @@ var ADMIN_FN = {
 function target_(id) { var u = userBy_('id', String(id)); if (!u) throw err_('This account was not found.'); if (u.role === 'admin') throw err_('The admin account is protected.'); return u; }
 function del_(u, by) { if (u.role === 'admin') throw err_('The admin account cannot be deleted.'); var c = endAll_(u); c.status = 'deleted'; c.deletedAt = Date.now(); uSet_(u.id, c); log_('Account deleted, kept for 30 days', u.email, by); }
 
+// The last 30 problems, for the admin. Only the action, the kind of error and the line: no names, emails or amounts
+function fault_(where, x) {
+  console.error(where + ': ' + (x && x.stack || x)); try {
+    var l = JSON.parse(props_().getProperty('FAULTS') || '[]'), at = (String(x && x.stack || '').match(/:(\d+)(?::\d+)?\)?/) || [])[1] || '', m = String(x && x.message || x).replace(/(["'`]).*?\1/g, '…').replace(/\S+@\S+/g, '…').replace(/[\w-]{20,}/g, '…').replace(/[\d.,]{3,}/g, '…').slice(0, 120);
+    var w = String(where).replace(/[^a-zA-Z]/g, '').slice(0, 12), same = l.filter(function (y) { return y.w === w && y.m === m && y.at === at; })[0]; if (same) { same.n++; same.t = Date.now(); } else l.unshift({ t: Date.now(), w: w, m: m, at: at, v: APP_VERSION, n: 1 });
+    props_().setProperty('FAULTS', JSON.stringify(l.slice(0, 30)));
+  } catch (y) {}
+}
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet() { return json_({ ok: true, info: 'Money Desk backend ' + APP_VERSION }); }
 var NOLOCK = { status: 1, userFree: 1, salt: 1, photoGet: 1, aList: 1, backups: 1, linkInfo: 1, studioAccs: 1 };
 function doPost(e) {
-  var lock = null; _adm = null;
+  var lock = null, fn = ''; _adm = null;
   try {
-    var q = JSON.parse((e && e.postData && e.postData.contents) || '{}'), fn = String(q.fn), a = q.arg && typeof q.arg === 'object' ? q.arg : {}, u = null, f;
+    var q = JSON.parse((e && e.postData && e.postData.contents) || '{}'), a = q.arg && typeof q.arg === 'object' ? q.arg : {}, u = null, f; fn = String(q.fn);
     if (OPEN_FN.hasOwnProperty(fn)) f = OPEN_FN[fn];
     else if (LINK_FN.hasOwnProperty(fn)) { u = linked_(q.token); f = LINK_FN[fn]; }
     else if (USER_FN.hasOwnProperty(fn) || ADMIN_FN.hasOwnProperty(fn)) {
@@ -212,7 +219,7 @@ function doPost(e) {
     } else return json_({ e: 'Unknown action.' });
     if (!NOLOCK[fn]) { lock = LockService.getScriptLock(); if (!lock.tryLock(25000)) { lock = null; throw err_('The server is busy. Try again in a moment.'); } }
     return json_({ r: f(a, u) });
-  } catch (x) { if (x && x.userMsg) return json_({ e: x.userMsg, c: x.code }); console.error(x && x.stack || x); return json_({ e: 'Something went wrong on the server.' }); }
+  } catch (x) { if (x && x.userMsg) return json_({ e: x.userMsg, c: x.code }); fault_(fn, x); return json_({ e: 'Something went wrong on the server.' }); }
   finally { if (lock) lock.releaseLock(); }
 }
 
@@ -256,16 +263,20 @@ function photoGet_(a, u) { var r = rows_(SpreadsheetApp.openById(u.sheet).getShe
 
 /* ---------- midnight: readable copy and full copy for everyone ---------- */
 function nightly() {
-  var t0 = Date.now(), today = day_(), left = false; _adm = null;
+  var t0 = Date.now(), today = day_(), left = false, again = false; _adm = null;
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'nightlyMore') ScriptApp.deleteTrigger(t); });
   users_().forEach(function (u) {
     if (left) return; if (Date.now() - t0 > 240000) { left = true; return; }
     if (u.status === 'deleted') { if (Number(u.deletedAt) && Date.now() - Number(u.deletedAt) > 30 * 864e5 && u.role !== 'admin') purge_(u); return; }
     if (u.bkDay === today) return;
-    var lock = LockService.getScriptLock(); lock.tryLock(20000);
-    try { backupUser_(u, false); } catch (x) { console.error('Backup ' + u.id + ': ' + (x && x.stack || JSON.stringify(x))); uSet_(u.id, { bkDay: today, bkErr: 'Last night\'s backup did not finish.' }); } finally { lock.releaseLock(); }
+    var lock = LockService.getScriptLock(), has = false;
+    try { has = lock.tryLock(30000); if (!has) throw new Error('Busy'); backupUser_(u, false); }
+    catch (x) { // three more tries, half an hour apart. Then the next night
+      var k = 'BT:' + u.id + ':' + today, n = Number(cache_().get(k) || 0) + 1, more = n < 4; cache_().put(k, String(n), 21600); if (more) again = true; fault_('backup', x);
+      uSet_(u.id, { bkDay: more ? '' : today, bkErr: more ? 'The last backup did not finish. It is tried again by itself.' : 'The last backup did not finish. Tap Back up now.' });
+    } finally { if (has) lock.releaseLock(); }
   });
-  if (left) { ScriptApp.newTrigger('nightlyMore').timeBased().after(60000).create(); return; }
+  if (left || again) { ScriptApp.newTrigger('nightlyMore').timeBased().after(left ? 60000 : 1800000).create(); return; }
   var sh = adm_('Sessions'), old = rows_(sh, SCOL).filter(function (s) { return Date.now() - Number(s.created) > SESSION_DAYS * 864e5; }).reverse(); old.forEach(function (s) { sh.deleteRow(s._row); });
 }
 function nightlyMore() { nightly(); }
@@ -321,19 +332,5 @@ function readable_(u, f, rows) {
   return ss.getId();
 }
 
-/* ---------- self update, same as OSOA Desk ---------- */
-function verNum_(v) { return String(v || '0').split('.').reduce(function (a, x) { return a * 1000 + (parseInt(x, 10) || 0); }, 0); }
-function autoApi_(method, path, body) {
-  var o = { method: method, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }; if (body) { o.contentType = 'application/json'; o.payload = JSON.stringify(body); }
-  var r = UrlFetchApp.fetch('https://script.googleapis.com/v1/projects/' + ScriptApp.getScriptId() + path, o), t = r.getContentText(); if (r.getResponseCode() >= 300) throw 'Apps Script API ' + r.getResponseCode() + ': ' + t.slice(0, 300); return t ? JSON.parse(t) : {};
-}
-function autoUpdate() {
-  var lock = LockService.getScriptLock(); if (!lock.tryLock(2000)) return;
-  try {
-    var res = UrlFetchApp.fetch(AUTO_SRC + '?t=' + Date.now(), { muteHttpExceptions: true }); if (res.getResponseCode() !== 200) return;
-    var src = res.getContentText(), m = src.match(/var APP_VERSION = '([0-9.]+)'/); if (!m || verNum_(m[1]) <= verNum_(APP_VERSION)) return;
-    var c = autoApi_('get', '/content'), found = false; c.files.forEach(function (f) { if (!found && f.type === 'SERVER_JS' && String(f.source).indexOf('var APP_VERSION') >= 0) { f.source = src; found = true; } }); if (!found) return;
-    autoApi_('put', '/content', { files: c.files }); var v = autoApi_('post', '/versions', { description: 'v' + m[1] + ' (auto from GitHub)' }).versionNumber;
-    (autoApi_('get', '/deployments?pageSize=50').deployments || []).forEach(function (d) { if ((d.deploymentConfig || {}).versionNumber && (d.entryPoints || []).some(function (x) { return x.entryPointType === 'WEB_APP'; })) autoApi_('put', '/deployments/' + d.deploymentId, { deploymentConfig: { scriptId: ScriptApp.getScriptId(), versionNumber: v, manifestFileName: 'appsscript', description: 'v' + m[1] } }); });
-  } catch (x) { console.error('Auto update: ' + x); } finally { lock.releaseLock(); }
-}
+/* ---------- old self update: removed in 1.15.0. A leftover timer may still call this once, and it takes itself away ---------- */
+function autoUpdate() { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'autoUpdate') ScriptApp.deleteTrigger(t); }); }

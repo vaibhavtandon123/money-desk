@@ -6,10 +6,11 @@ import { openEntry, openTxMenu } from './entry.js';
 import { P } from './pages.js';
 import { lockStart } from './lock.js';
 import { gate } from './auth.js';
-import './dep.js'; import './trash.js'; import './subs.js'; import { collect } from './emi.js'; import { comingUp } from './soon.js'; import { freeRow, freeSide } from './free.js';
+import './dep.js'; import './trash.js'; import { note, setV } from './errlog.js'; import './subs.js'; import { collect } from './emi.js'; import { comingUp } from './soon.js'; import { freeRow, freeSide } from './free.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.14.0';
+export const VERSION = '1.15.0';
+setV(VERSION);
 
 /* ---------- shared words and rows ---------- */
 export const set = () => C.settings(S);
@@ -63,7 +64,7 @@ function drawSide() {
 let lastTab;
 export function drawMain() {
   const key = ui.tab + ui.sub + ui.st, top = lastTab === key ? $('#main .scr')?.scrollTop || 0 : 0; lastTab = key;
-  let h; try { h = V[ui.tab](); } catch (x) { console.error(x); h = `<div class="scr">${U.empty('This page could not be shown. Your entries are safe. Try another tab, or open the app again.', 'book')}</div>`; }
+  let h; try { h = V[ui.tab](); } catch (x) { console.error(x); note(x); h = `<div class="scr">${U.empty('This page could not be shown. Your entries are safe. Try another tab, or open the app again.', 'book')}</div>`; }
   $('#main').innerHTML = h; const s = $('#main .scr'); if (s) s.scrollTop = top; drawTabs(); drawSide();
 }
 export function refresh() { drawMain(); U.stack.forEach(p => p.keep ? p.onData?.() : p.draw()); }
@@ -116,7 +117,7 @@ const V = {
     return `<header><div class="bar"><h1>Settings</h1><span class="sp"></span><button class="mut sm vb" data-a="go" data-v="news">${VERSION}</button></div></header><div class="scr">${row('user', acc ? esc(u.name) : 'Log in or create account', 'me', acc ? sy : '', acc ? esc(u.email) : 'Backups, and the same data on every device', acc && (u.out || !!u.bkErr))}${u?.admin ? row('shield', 'People', 'people', '', 'Accounts, passwords and access') : ''}${row('gift', "What's New", 'news', '', '', newsDot())}
       <div class="sec">Every day</div>${row('cal', 'Pay Day', 'payday', '', 'Bills to pay this month')}${row('repeat', 'Subscriptions', 'subs', subM ? money(subM) : '', subM ? 'Each month, all together' : 'What renews, when and how much')}${row('people', 'Lending', 'lending', '', 'Money you gave or borrowed')}${row('coin', 'To get back', 'deposits', depM ? money(depM) : '', 'Deposits that are returned to you')}${row('brief', 'Work & Clients', 'work', '', 'Shoot income, costs and profit')}${row('scale', 'Balance check', 'check', '', 'Compare with your bank')}${full ? row('calc', 'Calculator', 'calc') : ''}
       <div class="sec">Setup</div>${row('wallet', 'Accounts and cards', full ? 'accSet' : 'accounts')}${row('cout', 'Expense categories', 'catsEx')}${row('cin', 'Income categories', 'catsIn')}${row('target', 'Budget', 'budgets')}${full ? row('repeat', 'Repeat', 'repeats') + row('tag', 'Tags', 'tags') + row('gear', 'Entry settings', 'entrySet', '', 'Month start, carry over, period and more') : ''}
-      <div class="sec">App</div>${row('save', 'Backup', 'backup', '', acc ? 'Google Drive, Excel, import, restore' : 'Backup file, Excel, import, restore')}${row('trash', 'Recently deleted', 'trash', '', 'Bring back what you deleted')}${u?.admin ? row('brief', 'Studio Desk', 'studio', '', 'Client payments as income') : ''}${row('lock', 'Passcode', 'passcode', dev.get('pin') ? 'On' : 'Off')}${row('style', 'Style', 'style', { dark: 'Dark', light: 'Light', auto: 'Automatic' }[s.theme])}${row('bell', 'Daily reminder', 'reminder')}${full ? row('coin', 'Main currency', 'mainCur', `${s.currency} (${s.symbol})`) + row('coin', 'Other currencies', 'curs') : ''}${row('help', 'Help', 'help')}
+      <div class="sec">App</div>${row('save', 'Backup', 'backup', acc && u.bkErr ? 'Problem' : '', acc ? 'Google Drive, Excel, import, restore' : 'Backup file, Excel, import, restore')}${row('trash', 'Recently deleted', 'trash', '', 'Bring back what you deleted')}${u?.admin ? row('brief', 'Studio Desk', 'studio', '', 'Client payments as income') : ''}${row('lock', 'Passcode', 'passcode', dev.get('pin') ? 'On' : 'Off')}${row('style', 'Style', 'style', { dark: 'Dark', light: 'Light', auto: 'Automatic' }[s.theme])}${row('bell', 'Daily reminder', 'reminder')}${full ? row('coin', 'Main currency', 'mainCur', `${s.currency} (${s.symbol})`) + row('coin', 'Other currencies', 'curs') : ''}${row('help', 'Help', 'help')}${row('bolt', 'Problem log', 'problems', '', 'Errors in the app, without your data')}
       <div class="row">${ico('leaf')}<span class="grow">Simple mode<span class="sm mut" style="display:block">Hides options you rarely need</span></span><button class="sw" role="switch" aria-checked="${!full}" aria-label="Simple mode" data-a="simple"></button></div><div style="height:24px"></div></div>`;
   },
 };
@@ -207,7 +208,7 @@ document.addEventListener('click', async e => {
   if (held) { held = false; e.preventDefault(); return; }
   const b = e.target.closest('[data-a]'); if (!b || b.disabled || !b.dataset.a || $('#over').contains(b)) return;
   const page = U.stack.find(p => p.el.contains(b)); if (!page && U.stack.length && OPENS.has(b.dataset.a) && !await U.clear()) return; const f = page?.acts?.[b.dataset.a] || U.acts[b.dataset.a];
-  try { await f?.(b.dataset.v, b, e); } catch (x) { console.error(x); U.toast(x.message || 'Something went wrong.'); }
+  try { await f?.(b.dataset.v, b, e); } catch (x) { console.error(x); note(x); U.toast(x.message || 'Something went wrong.'); }
 });
 // Hold an entry to select several
 let held = false, ht; const stopHold = () => clearTimeout(ht);
@@ -240,7 +241,7 @@ async function start() {
   if (!St.user()) await gate();
   try { await St.open(); } catch (x) { x.open = 1; throw x; } theme(); ui.ym = ui.at = thisYm(); ui.sub = set().start;
   St.onChange(w => { if (w === 'write' || w === 'remote') { theme(); refresh(); } else if (ui.tab === 'more' && !U.stack.length) drawMain(); else U.stack.forEach(p => p.live && p.draw()); if (w === 'remote') St.runDue(); if (w === 'out') setTimeout(askLogin, 300); });
-  await St.runDue().catch(x => console.error(x)); drawMain(); $('#app').hidden = false; await lockStart();
+  await St.runDue().catch(x => { console.error(x); note(x); }); drawMain(); $('#app').hidden = false; await lockStart();
   if (St.syncOn() && !St.user().out && !dev.get('seq', 0)) { $('#main').classList.add('load'); await St.syncNow(); $('#main').classList.remove('load'); } else St.syncSoon(100);
   const q = new URLSearchParams(location.search);
   if (q.has('add')) { history.replaceState({ n: 0 }, '', '/'); openEntry({ k: { income: 'in', transfer: 'tr' }[q.get('add')] || 'ex', a: C.parseAmt(q.get('amount')) || 0, note: (q.get('note') || '').slice(0, 200) }); }
@@ -254,4 +255,4 @@ function worker() { if ('serviceWorker' in navigator) { const had = !!navigator.
 // A new version is downloaded in the background and starts when no screen is open
 let fresh = false, lastCheck = Date.now(); const swap = () => { if (fresh && !U.stack.length && !U.isOver() && $('#lock').hidden && $('#auth').hidden) location.reload(); };
 async function update() { swap(); if (Date.now() - lastCheck < 6e5) return; lastCheck = Date.now(); (await navigator.serviceWorker?.getRegistration())?.update().catch(() => {}); }
-worker(); start().catch(e => { console.error(e); document.body.innerHTML = `<div class="empty"><p>${e?.open ? 'Money Desk could not open its storage. Close other Money Desk windows, turn off Private Browsing, and open the app again.' : 'Money Desk could not start. Your entries are safe on this device. Open the app again.'}</p><button class="btn">Try again</button></div>`; document.querySelector('button').onclick = () => location.reload(); });
+worker(); start().catch(e => { console.error(e); note(e); document.body.innerHTML = `<div class="empty"><p>${e?.open ? 'Money Desk could not open its storage. Close other Money Desk windows, turn off Private Browsing, and open the app again.' : 'Money Desk could not start. Your entries are safe on this device. Open the app again.'}</p><button class="btn">Try again</button></div>`; document.querySelector('button').onclick = () => location.reload(); });
