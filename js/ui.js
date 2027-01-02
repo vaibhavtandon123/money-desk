@@ -1,4 +1,5 @@
 // Building blocks used by every screen: icons, pages, sheets, forms, toasts.
+import * as C from './core.js'; import { dLabel } from './dates.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const I = {
@@ -70,6 +71,7 @@ export const info = (t, text) => veil(`<div class="sheet"><h2>${esc(t)}</h2><p>$
 export function pop(html, onClick) { const v = veil(html, false); v.addEventListener('click', e => onClick(e, v)); return v; }
 export function custom(html, onClick) { const v = veil(html); v.addEventListener('click', e => onClick(e, v)); return v; }
 
+const dayText = v => C.validDate(v) ? dLabel(v) : 'Choose a date';
 /* Form fields: {n, l, t: text|money|number|select|toggle|date|area, v, opts:[[value,label]], if: values => bool, ph} */
 export function form(title, fields, ok = 'Save', { check, extra, text } = {}) {
   const val = Object.fromEntries(fields.map(f => [f.n, f.v ?? (f.t === 'toggle' ? false : '')]));
@@ -77,15 +79,15 @@ export function form(title, fields, ok = 'Save', { check, extra, text } = {}) {
     const id = 'f_' + f.n, a = `id="${id}" data-n="${f.n}"`;
     if (f.t === 'toggle') return `<span class="grow">${esc(f.l)}</span><button type="button" class="sw" role="switch" aria-label="${esc(f.l)}" aria-checked="${!!f.v}" ${a}></button>`;
     if (f.t === 'icon') return `<label id="${id}">${esc(f.l)}</label><div class="pick" role="radiogroup" aria-labelledby="${id}">${f.opts.map(n => `<button type="button" role="radio" data-n="${f.n}" data-ic="${n}" aria-checked="${n === f.v}" aria-label="${n.replace(/-/g, ' ')}">${f.draw(n)}</button>`).join('')}</div>`;
-    const c = f.t === 'select' ? `<select ${a}>${f.opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(f.v ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+    const c = f.t === 'date' ? `<span class="dt"><span>${dayText(f.v)}</span><input ${a} type="date" value="${esc(f.v ?? '')}"></span>` : f.t === 'select' ? `<select ${a}>${f.opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(f.v ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
       : f.t === 'area' ? `<textarea ${a} rows="4" placeholder="${esc(f.ph || '')}">${esc(f.v)}</textarea>`
-      : `<input ${a} type="${f.t === 'date' || f.t === 'password' ? f.t : 'text'}" ${f.t === 'money' || f.t === 'number' ? 'inputmode="decimal"' : ''} value="${esc(f.v ?? '')}" placeholder="${esc(f.ph || '')}" autocomplete="off" autocapitalize="${f.cap || 'sentences'}" maxlength="${f.max || 2000}">`;
+      : `<input ${a} type="${f.t === 'password' ? 'password' : 'text'}" ${f.t === 'money' || f.t === 'number' ? 'inputmode="decimal"' : ''} value="${esc(f.v ?? '')}" placeholder="${esc(f.ph || '')}" autocomplete="off" autocapitalize="${f.cap || 'sentences'}" maxlength="${f.max || 2000}">`;
     return `<label for="${id}">${esc(f.l)}</label>${c}`;
   };
   const v = veil(`<form class="sheet" novalidate><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}<div class="scr">${fields.map(f => `<div class="fld" data-f="${f.n}">${one(f)}</div>`).join('')}</div><div class="err" role="alert"></div><div class="btns">${extra ? `<button type="button" class="btn o d" data-extra>${esc(extra)}</button>` : ''}<button class="btn">${esc(ok)}</button></div></form>`);
   const show = () => fields.forEach(f => { if (f.if) $(`[data-f="${f.n}"]`, v).hidden = !f.if(val); });
   show();
-  const read = e => { const n = e.target.dataset?.n; if (n && e.target.tagName !== 'BUTTON') { val[n] = e.target.value; show(); } };
+  const read = e => { const n = e.target.dataset?.n; if (n && e.target.tagName !== 'BUTTON') { val[n] = e.target.value; if (e.target.type === 'date') e.target.previousElementSibling.textContent = dayText(val[n]); show(); } };
   v.addEventListener('input', read); v.addEventListener('change', read);
   v.addEventListener('click', e => { const s = e.target.closest('.sw'); if (s) { val[s.dataset.n] = s.getAttribute('aria-checked') !== 'true'; s.setAttribute('aria-checked', val[s.dataset.n]); show(); } const ic = e.target.closest('[data-ic]'); if (ic) { val[ic.dataset.n] = ic.dataset.ic; ic.parentNode.querySelectorAll('[data-ic]').forEach(b => b.setAttribute('aria-checked', b === ic)); } if (e.target.closest('[data-extra]')) v.close({ _extra: true }); });
   const at = $('.pick [aria-checked=true]', v); if (at) at.parentNode.scrollTop = at.offsetTop - at.parentNode.offsetTop - 50;

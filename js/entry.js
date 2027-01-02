@@ -1,7 +1,7 @@
 // Add and edit screen for income, expenses and transfers.
 import * as C from './core.js'; import * as St from './store.js'; import * as U from './ui.js';
 import { catIcon } from './icons.js';
-import { set, money, accName, accs, dLabel } from './app.js'; import { expenseWrites } from './dep.js';
+import { set, money, accName, accs, dLabel } from './app.js'; import { dNear } from './dates.js'; import { expenseWrites } from './dep.js';
 const { S } = St, { $, esc, ico, ib } = U;
 // petrol -> Petrol. A first word with its own capitals, such as iPhone, stays as it is
 const capital = s => /^\p{Ll}+(?=\s|$)/u.test(s) ? s[0].toUpperCase() + s.slice(1) : s;
@@ -132,7 +132,7 @@ export function openEntry(init = {}, opt = {}) {
         else await St.save('tx', d, f.id || St.uid('t'));
       }
     } catch (x) { saving = false; throw x; }
-    const done = d.date > C.today() ? `Saved. It shows on ${dLabel(d.date).slice(5, -5)}` : 'Saved';
+    const done = d.date > C.today() ? `Saved. It shows on ${dNear(d.date)}` : 'Saved';
     if (again) { Object.assign(f, { expr: '', feeE: '', rfE: '', note: '', desc: '', cat: '', tags: [], photos: [], rep: null, n: 0, client: '', c: 0 }); delete f.wk; saving = dirty = autoCat = false; go(order()[0]); U.toast(done); }
     else { U.back(); if (!(isNew && f.rep && d.date > C.today())) U.toast(done); }
   }

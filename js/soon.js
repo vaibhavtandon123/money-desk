@@ -1,9 +1,9 @@
 // The "Coming up" popup: each renewal and each friend's installment shows once, from 3 days before. Studio Desk link page.
 import * as C from './core.js'; import * as St from './store.js'; import * as U from './ui.js';
-import { set, money, M, dLabel, accs, accName } from './app.js';
+import { set, money, M, accs, accName } from './app.js'; import { dm, when } from './dates.js';
 import { inDays } from './subs.js'; import { collect } from './emi.js'; import { P } from './pages.js';
 const { S } = St, { $, esc, ico, push, form, toast } = U;
-const btn = (l, a, c = '') => `<button class="btn ${c}" data-a="${a}">${l}</button>`, day = d => dLabel(d).slice(5, -5);
+const btn = (l, a, c = '') => `<button class="btn ${c}" data-a="${a}">${l}</button>`, day = dm;
 
 // A backup that failed, or none for two days: told once, until one works again
 function backupRow() {
@@ -30,14 +30,13 @@ export async function comingUp() {
 }
 
 /* ---------- Studio Desk ---------- */
-const when = t => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const usual = () => { const l = own(), id = set().studioAcc; return l.find(a => a.id === id) || l.find(a => /current/i.test(a.name)) || l.find(a => C.kindOf(S, a.id) === 'bank') || l[0]; }, own = () => accs((a, g) => !a.hidden && !C.isLong(S, a) && ['cash', 'bank', 'savings', 'prepaid', 'other'].includes(g.kind) && !a.noTotal);
 P.studio = () => {
   let d = null, bad = ''; const load = async () => { try { d = await St.api('linkInfo'); bad = ''; } catch (e) { bad = e.message; } if (U.stack.includes(p)) p.draw(); };
   const p = push({ title: 'Studio Desk', body: () => `<p class="mut" style="padding:16px;margin:0">Client payments from Studio Desk are added here as income by themselves, in the account you choose there. Correct or delete a payment in Studio Desk and it changes here too.</p>${bad ? `<p class="ex" style="padding:0 16px">${esc(bad)}</p>` : !d ? U.skel(3) : `<div class="card" style="margin:0"><div class="kv">Link<b>${d.on ? 'On' : 'Off'}</b></div>${d.on ? `<div class="kv">Last payment list<b>${d.at ? when(d.at) : 'Nothing yet'}</b></div><div class="kv">Payments<b>${d.n || 0}</b></div>` : ''}<div class="btns" style="padding:12px 0 0">${d.on ? btn('New key', 'mk', 'o') + btn('Unlink', 'off', 'o d') : btn('Make a link key', 'mk')}</div></div><button class="row" data-a="acc"><span class="grow">Usual account<span class="sm mut" style="display:block">Chosen first in Studio Desk</span></span><span class="v">${esc(usual()?.name || 'None')}</span></button>`}`, acts: {
     async mk() {
       if (d.on && !await U.confirm('Make a new key?', 'The old key stops working. Paste the new one in Studio Desk.', 'Make a new key')) return; const { key } = await St.api('linkNew'); await load();
-      const v = U.custom(`<div class="sheet"><h2>Link key</h2><p>Copy it and paste it in Studio Desk, Settings. It is shown only once. Treat it like a password and do not send it in a chat.</p><p class="tmp" style="font-size:12px;overflow-wrap:anywhere;white-space:normal;letter-spacing:0">${key}</p><button class="op" data-c><span>Copy</span></button></div>`, async e => { if (e.target.closest('[data-c]')) { try { await navigator.clipboard.writeText(key); toast('Copied'); } catch { toast('Hold the key to copy it.'); } } }); $('.cancel', v).textContent = 'Done';
+      const v = U.custom(`<div class="sheet"><h2>Link key</h2><p>Copy it and paste it in Studio Desk, Settings. It is shown only once. Treat it like a password and do not send it in a chat.</p><p class="tmp" style="font-size:0.75rem;overflow-wrap:anywhere;white-space:normal;letter-spacing:0">${key}</p><button class="op" data-c><span>Copy</span></button></div>`, async e => { if (e.target.closest('[data-c]')) { try { await navigator.clipboard.writeText(key); toast('Copied'); } catch { toast('Hold the key to copy it.'); } } }); $('.cancel', v).textContent = 'Done';
     },
     async off() { if (await U.confirm('Unlink Studio Desk?', 'New payments are not added any more. Income that is already here stays.', 'Unlink')) { await St.api('linkOff'); await load(); toast('Unlinked'); } },
     async acc() { const l = own(), v = await form('Usual account', [{ n: 'a', l: 'Account', t: 'select', opts: l.map(a => [a.id, a.name]), v: usual()?.id }]); if (v) { await St.setPref({ studioAcc: v.a }); p.draw(); } },

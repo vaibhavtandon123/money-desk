@@ -2,6 +2,7 @@ import * as C from './core.js';
 import { catIcon, cico } from './icons.js';
 import * as St from './store.js';
 import * as U from './ui.js';
+import { MON, WD, ymLabel, dLabel, dm, dNear } from './dates.js'; import { textSize } from './size.js';
 import { openEntry, openTxMenu } from './entry.js';
 import { P } from './pages.js';
 import { lockStart } from './lock.js';
@@ -9,7 +10,7 @@ import { gate } from './auth.js';
 import './dep.js'; import './trash.js'; import { note, setV } from './errlog.js'; import './subs.js'; import { collect } from './emi.js'; import { comingUp } from './soon.js'; import { freeRow, freeSide } from './free.js';
 import { newsDot, newsPopup, needsSetup, firstSetup } from './more.js';
 const { S, dev } = St, { $, esc, ico, ib } = U;
-export const VERSION = '1.15.0';
+export const VERSION = '1.16.0';
 setV(VERSION);
 
 /* ---------- shared words and rows ---------- */
@@ -17,10 +18,7 @@ export const set = () => C.settings(S);
 export const money = (p, sym = true) => { const s = set(), n = C.fmtNum(p, s.decimals, s.currency); return !sym ? n : s.symPos === 'back' ? `${n} ${s.symbol}` : n[0] === '-' ? `-${s.symbol} ${n.slice(1)}` : `${s.symbol} ${n}`; };
 export const M = (p, c = '', sym = true) => `<span class="num ${c}">${esc(money(p, sym))}</span>`;
 export const accName = id => S.recs.get(id)?.d?.name || 'Deleted account';
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-export const ymLabel = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
-export const dLabel = d => `${WD[C.dow(d)]}, ${+d.slice(8)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
-export const dm = d => `${d.slice(8)}/${d.slice(5, 7)}`;
+export { ymLabel, dLabel, dm };
 export const range = ym => C.monthRange(ym, set().monthStart);
 export const thisYm = () => C.monthOf(C.today(), set().monthStart);
 export const accs = (f = () => true) => C.live(S, 'grp').flatMap(g => C.live(S, 'acc').filter(a => a.grp === g.id && a.id !== C.DEP && f(a, g)));
@@ -29,12 +27,12 @@ export function txRow(x, { bal, sel, date } = {}) {
   const tr = x.k === 'tr', c = tr ? { icon: cico('arrow-left-right'), name: 'Transfer' } : x.k === 'adj' ? { icon: cico('scale'), name: 'Balance' } : catLabel(x), fl = tr && C.flows(S, x).find(f => f.cat !== '_fee');
   const cls = x.k === 'in' ? 'in' : x.k === 'ex' ? 'ex' : fl ? fl.k : 'mut';
   const where = tr ? `${accName(x.acc)} → ${accName(x.to)}` : accName(x.acc), note = x.note || (tr || x.k === 'adj' ? '' : c.par ? `${c.par} / ${c.name}` : '');
-  const sub = [date ? dm(x.date) : '', x.time && set().timeInput ? x.time : '', note ? where : '', x.inst ? `${x.inst.i} of ${x.inst.n}` : '', x.client].filter(Boolean).join(' · ');
+  const sub = [date ? dNear(x.date) : '', x.time && set().timeInput ? x.time : '', note ? where : '', x.inst ? `${x.inst.i} of ${x.inst.n}` : '', x.client].filter(Boolean).join(' · ');
   return `<button class="tx ${sel ? 'sel' : ''}" data-a="tx" data-v="${esc(x.id)}"><span class="c">${c.icon}<span class="el">${esc(c.name)}</span></span><span class="m grow"><span class="el" style="display:block">${esc(note || where)}</span>${sub ? `<span class="s el" style="display:block">${esc(sub)}</span>` : ''}${x.desc && set().showDesc ? `<span class="s el" style="display:block">${esc(x.desc)}</span>` : ''}${x.tags?.length ? `<span class="s tag el" style="display:block">${x.tags.map(t => C.get(S, t)?.name).filter(Boolean).map(t => '#' + esc(t)).join(' ')}</span>` : ''}</span><span class="r">${M(x.k === 'adj' ? x.a : Math.abs(x.a), cls)}${x.fee ? `<span class="s sm mut" style="display:block">Fee ${esc(money(x.fee, false))}</span>` : ''}${bal != null ? `<span class="sm mut num" style="display:block">${esc(money(bal, false))}</span>` : ''}</span></button>`;
 }
 export function dayList(txs, sel) {
   const days = new Map(); txs.forEach(x => days.has(x.date) ? days.get(x.date).push(x) : days.set(x.date, [x]));
-  return [...days].map(([d, xs]) => { const t = C.totals(S, xs), w = C.dow(d); return `<div class="day"><button class="dh" data-a="addOn" data-v="${d}" aria-label="Add an entry on ${dLabel(d)}"><span class="d num">${d.slice(8)}</span><span class="pill ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</span><span class="sm mut grow">${d.slice(5, 7)}.${d.slice(0, 4)}</span><span class="a">${M(t.in, 'in')}</span><span class="a">${M(t.ex, 'ex')}</span></button>${xs.map(x => txRow(x, { sel: sel?.has(x.id) })).join('')}</div>`; }).join('');
+  return [...days].map(([d, xs]) => { const t = C.totals(S, xs), w = C.dow(d); return `<div class="day"><button class="dh" data-a="addOn" data-v="${d}" aria-label="Add an entry on ${dLabel(d)}"><span class="d num">${+d.slice(8)}</span><span class="pill ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</span><span class="sm mut grow el">${ymLabel(d.slice(0, 7))}</span><span class="a">${M(t.in, 'in')}</span><span class="a">${M(t.ex, 'ex')}</span></button>${xs.map(x => txRow(x, { sel: sel?.has(x.id) })).join('')}</div>`; }).join('');
 }
 const limLine = id => { const l = C.cardLimit(S, id); return l ? `<span class="sm el lt ${l.lv}" style="display:block">${l.left < 0 ? `Over the limit by ${esc(money(-l.left))}` : `${esc(money(l.left))} available`}</span>` : ''; };
 export const limBar = id => { const l = C.cardLimit(S, id); return l ? `<div class="kv" style="border-top:1px solid var(--ln);margin-top:8px;padding-top:12px">${l.left < 0 ? 'Over the limit by' : 'Available limit'}<b class="lt ${l.lv}">${M(Math.abs(l.left))}</b></div><div class="lim ${l.lv}" role="img" aria-label="${Math.round(l.pc)}% of the limit used"><i style="width:${Math.min(100, l.pc)}%"></i></div><div class="kv sm"><span>${esc(money(l.used))} of ${esc(money(l.limit))} used</span><span>${l.pc > 0 && l.pc < 1 ? '<1' : Math.round(l.pc)}%</span></div>${l.held ? `<div class="kv sm" style="padding-top:0"><span>${esc(money(l.held))} of this is EMIs still to come</span></div>` : ''}` : ''; };
@@ -81,7 +79,7 @@ const V = {
     if (ui.sub === 'cal') { cls = 'scr calp'; body = calendar(r, C.inRange(S, r.from, r.to), s); }
     if (yearly) body = months(yr);
     if (ui.sub === 'sum') body = summary(r, txs, t) ;
-    if (ui.sub === 'memo') { const ms = C.live(S, 'memo').filter(m => m.pin || (m.date >= r.from && m.date <= r.to)).sort((a, b) => (b.pin || 0) - (a.pin || 0) || (a.date < b.date ? 1 : -1)); body = ms.length ? ms.map(m => `<button class="row" data-a="memo" data-v="${m.id}"><span class="dot" style="background:${esc(m.color || 'var(--t3)')}"></span><span class="grow"><span class="el" style="display:block">${esc(m.title || 'Untitled')}</span><span class="sm mut el" style="display:block">${dm(m.date)} · ${esc(m.body)}</span></span>${m.pin ? ico('pin') : ''}</button>`).join('') : U.empty('No notes this month', 'edit'); }
+    if (ui.sub === 'memo') { const ms = C.live(S, 'memo').filter(m => m.pin || (m.date >= r.from && m.date <= r.to)).sort((a, b) => (b.pin || 0) - (a.pin || 0) || (a.date < b.date ? 1 : -1)); body = ms.length ? ms.map(m => `<button class="row" data-a="memo" data-v="${m.id}"><span class="dot" style="background:${esc(m.color || 'var(--t3)')}"></span><span class="grow"><span class="el" style="display:block">${esc(m.title || 'Untitled')}</span><span class="sm mut el" style="display:block">${dNear(m.date)} · ${esc(m.body)}</span></span>${m.pin ? ico('pin') : ''}</button>`).join('') : U.empty('No notes this month', 'edit'); }
     return `<header><div class="bar">${ib('search', 'search', 'Search')}<h1>Trans.</h1><span class="sp"></span>${ib('star', 'bookmarks', 'Bookmarks')}${ib('filter', 'filter', 'Filter')}</div>${monNav(yearly ? yr : ymLabel(ui.ym))}${subs('sub', ui.sub, subL)}</header>${ui.sub === 'memo' ? '' : yearly || s.carry ? totBar(show) : monthBar(C.monthLine(S, r.to, t), r.to >= C.today())}${top}${ui.sub === 'cal' ? `<div class="calh">${[...Array(7)].map((_, i) => { const d = (i + s.weekStart) % 7; return `<span class="${d === 0 ? 'ex' : d === 6 ? 'in' : ''}">${WD[d]}</span>`; }).join('')}</div>` : ''}<div class="${cls}" ${ui.sub === 'cal' ? 'style="display:flex;flex-direction:column"' : ''}>${body}</div>${ui.sel ? selBar() : `<button class="fab" data-a="${ui.sub === 'memo' ? 'memo' : 'add'}" aria-label="${ui.sub === 'memo' ? 'Add note' : 'Add entry'}">${ico('plus')}</button>`}`;
   },
   stats() {
@@ -123,14 +121,14 @@ const V = {
 };
 function strip() {
   const d = C.today(), t = C.totals(S, C.inRange(S, d, d)).ex, bill = C.live(S, 'acc').filter(a => !a.hidden && C.kindOf(S, a.id) === 'card').map(a => ({ a, c: C.cardInfo(S, a.id) })).filter(x => x.c.payable > 0).sort((p, q) => p.c.due < q.c.due ? -1 : 1)[0];
-  return `<div class="strip"><span>Today<b>${M(t, t ? 'ex' : '')}</b></span>${bill ? `<button data-a="go" data-v="payday"><span class="el">${esc(bill.a.name)}, pay by ${dLabel(bill.c.due).slice(5, -5)}</span><b>${M(bill.c.payable)}</b></button>` : ''}</div>`;
+  return `<div class="strip"><span>Today<b>${M(t, t ? 'ex' : '')}</b></span>${bill ? `<button data-a="go" data-v="payday"><span class="el">${esc(bill.a.name)}, pay by ${dm(bill.c.due)}</span><b>${M(bill.c.payable)}</b></button>` : ''}</div>`;
 }
 function calendar(r, txs, s) {
   const by = {}; txs.forEach(x => (by[x.date] ||= []).push(x)); let d = C.weekStartOf(r.from, s.weekStart), out = '';
   for (let i = 0; i < 42; i++, d = C.addDays(d, 1)) {
     if (i >= 35 && i % 7 === 0 && d > r.to) break;
     const off = d < r.from || d > r.to, t = by[d] && C.totals(S, by[d]), w = C.dow(d), sm = p => esc(C.fmtNum(p, 0, s.currency));
-    out += `<button class="${off ? 'off' : ''}" data-a="day" data-v="${d}" aria-label="${dLabel(d)}"><span class="n ${d === C.today() ? 'now' : off ? '' : w === 0 ? 'ex' : w === 6 ? 'in' : ''}">${d.slice(8) === '01' || i === 0 ? `${+d.slice(8)}/${+d.slice(5, 7)}` : +d.slice(8)}</span>${t ? `${t.in ? `<span class="in num el">${sm(t.in)}</span>` : ''}${t.ex ? `<span class="ex num el">${sm(t.ex)}</span>` : ''}${t.in || t.ex ? `<span class="num el">${sm(t.net)}</span>` : '<span class="mut">⇄</span>'}` : ''}</button>`;
+    out += `<button class="${off ? 'off' : ''}" data-a="day" data-v="${d}" aria-label="${dLabel(d)}"><span class="n ${d === C.today() ? 'now' : off ? '' : w === 0 ? 'ex' : w === 6 ? 'in' : ''}">${d.slice(8) === '01' || i === 0 ? dm(d) : +d.slice(8)}</span>${t ? `${t.in ? `<span class="in num el">${sm(t.in)}</span>` : ''}${t.ex ? `<span class="ex num el">${sm(t.ex)}</span>` : ''}${t.in || t.ex ? `<span class="num el">${sm(t.net)}</span>` : '<span class="mut">⇄</span>'}` : ''}</button>`;
   }
   return `<div class="cal">${out}</div>`;
 }
@@ -159,7 +157,7 @@ function budget(per) {
   const g = C.byCat(S, C.soFar(S, per.from, per.to), 'ex'), used = Object.fromEntries(g.rows.map(r => [r.id, r.a])), total = sum(y => C.budgetTotal(S, y)), on = C.today(), mark = on < per.from || on > per.to ? null : (C.diffDays(per.from, on) + 1) / (C.diffDays(per.from, per.to) + 1) * 100;
   const cs = C.live(S, 'cat').filter(c => c.k === 'ex' && !c.par).map(c => ({ ...c, b: sum(y => C.budgetFor(S, c.id, y)) })).filter(c => c.b);
   if (!total && !cs.length) return `<div class="empty">${ico('target')}<div>You have no budget yet.${g.sum ? ` Spent so far: ${esc(money(g.sum))}.` : ''}</div><button class="btn o" data-a="go" data-v="budgets" style="margin:16px auto 0;max-width:220px">Set a budget</button></div>`;
-  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><span><span class="mut sm">${g.sum > total ? 'Over budget by' : 'Remaining'}</span><br><span style="font-size:25px" class="num">${esc(money(Math.abs(total - g.sum)))}</span></span><button class="chip" data-a="go" data-v="budgets" style="margin:0">Budget settings</button></div>${budBar(g.sum, total, mark)}<div class="kv"><span>Spent ${esc(money(g.sum))}</span><b>of ${esc(money(total))}</b></div></div>${cs.map(c => `<button class="row" data-a="catStat" data-v="${c.id}" style="display:block"><span style="display:flex;justify-content:space-between;margin-bottom:8px"><span>${catIcon(c)}${esc(c.name)}</span><span class="mut num">${esc(money(c.b))}</span></span>${budBar(used[c.id] || 0, c.b, mark)}<span class="kv sm" style="padding-bottom:0"><span>${esc(money(used[c.id] || 0))}</span><b>${(used[c.id] || 0) > c.b ? 'Over by ' + esc(money(used[c.id] - c.b)) : esc(money(c.b - (used[c.id] || 0))) + ' left'}</b></span></button>`).join('')}`;
+  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><span><span class="mut sm">${g.sum > total ? 'Over budget by' : 'Remaining'}</span><br><span style="font-size:1.5625rem" class="num">${esc(money(Math.abs(total - g.sum)))}</span></span><button class="chip" data-a="go" data-v="budgets" style="margin:0">Budget settings</button></div>${budBar(g.sum, total, mark)}<div class="kv"><span>Spent ${esc(money(g.sum))}</span><b>of ${esc(money(total))}</b></div></div>${cs.map(c => `<button class="row" data-a="catStat" data-v="${c.id}" style="display:block"><span style="display:flex;justify-content:space-between;margin-bottom:8px"><span>${catIcon(c)}${esc(c.name)}</span><span class="mut num">${esc(money(c.b))}</span></span>${budBar(used[c.id] || 0, c.b, mark)}<span class="kv sm" style="padding-bottom:0"><span>${esc(money(used[c.id] || 0))}</span><b>${(used[c.id] || 0) > c.b ? 'Over by ' + esc(money(used[c.id] - c.b)) : esc(money(c.b - (used[c.id] || 0))) + ' left'}</b></span></button>`).join('')}`;
 }
 export function periodOf(per = ui.per, at = ui.at) {
   if (per === 'W') { const from = C.weekStartOf(at.length > 7 ? at : C.today(), set().weekStart), to = C.addDays(from, 6); return { from, to, label: `${dm(from)} to ${dm(to)}` }; }
@@ -237,7 +235,7 @@ matchMedia('(prefers-color-scheme:light)').addEventListener('change', theme);
 let asked = false; // when the server says this device is logged out, ask once, and never in the middle of an entry
 async function askLogin() { if (asked || !St.user()?.out || U.stack.length || U.isOver() || !$('#lock').hidden) return; asked = true; await gate('out', { email: St.user().email, login: St.user().email }); if (!St.user()?.out) location.reload(); }
 async function start() {
-  history.replaceState({ n: 0 }, '', location.pathname + location.search); theme();
+  history.replaceState({ n: 0 }, '', location.pathname + location.search); theme(); textSize();
   if (!St.user()) await gate();
   try { await St.open(); } catch (x) { x.open = 1; throw x; } theme(); ui.ym = ui.at = thisYm(); ui.sub = set().start;
   St.onChange(w => { if (w === 'write' || w === 'remote') { theme(); refresh(); } else if (ui.tab === 'more' && !U.stack.length) drawMain(); else U.stack.forEach(p => p.live && p.draw()); if (w === 'remote') St.runDue(); if (w === 'out') setTimeout(askLogin, 300); });
@@ -248,7 +246,7 @@ async function start() {
   else if (needsSetup() && !(St.syncOn() && St.sync.state === 'error')) { dev.set('ver', VERSION); dev.set('news', VERSION); drawMain(); if (await U.sheet('Welcome to Money Desk', [{ l: 'Set up my accounts', v: 1 }, { l: 'I will do it later', v: 2 }], 'Four short questions about your bank, card, cash and lending.') === 1) await firstSetup(); else await St.setPref({ setup: 1 }); }
   else { await askLogin(); if (!U.stack.length) await newsPopup(); comingUp(); }
   let day = C.today();
-  const wake = async () => { if (document.visibilityState !== 'visible') return; if (day !== C.today()) { if (ui.ym === C.monthOf(day, set().monthStart)) ui.ym = thisYm(); day = C.today(); drawMain(); } await St.runDue(); St.syncSoon(100); askLogin(); update(); };
+  const wake = async () => { if (document.visibilityState !== 'visible') return; textSize(); if (day !== C.today()) { if (ui.ym === C.monthOf(day, set().monthStart)) ui.ym = thisYm(); day = C.today(); drawMain(); } await St.runDue(); St.syncSoon(100); askLogin(); update(); };
   document.addEventListener('visibilitychange', async () => { await wake(); comingUp(); }); addEventListener('online', () => St.syncSoon(100)); setInterval(wake, 60000);
 }
 function worker() { if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; swap(); } }); navigator.serviceWorker.register('/sw.js').catch(() => {}); } }

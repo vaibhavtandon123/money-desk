@@ -1,10 +1,10 @@
 // Subscriptions: what renews, when, from which card or account, and what it all costs. Each one is a repeat marked with sub, so its entries are added by the same code.
 import * as C from './core.js'; import * as St from './store.js'; import * as U from './ui.js';
-import { money, M, accName, ymLabel, dLabel, accs } from './app.js';
+import { money, M, accName, ymLabel, dLabel, accs } from './app.js'; import { dNear } from './dates.js';
 import { openEntry } from './entry.js'; import { P } from './pages.js';
 const { S, dev } = St, { $, esc, ico, ib, push, form, sheet, toast } = U;
 const btn = (l, a, v = '', c = '') => `<button class="btn ${c}" data-a="${a}" data-v="${esc(v)}">${l}</button>`;
-const day = d => dLabel(d).slice(5, d.slice(0, 4) === C.today().slice(0, 4) ? -5 : undefined), EV = ['w1', 'w4', 'm1', 'm2', 'm3', 'm6', 'y1'].map(k => [k, C.FREQ[k]]);
+const day = dNear, EV = ['w1', 'w4', 'm1', 'm2', 'm3', 'm6', 'y1'].map(k => [k, C.FREQ[k]]);
 const PER = { w1: 'a week', w4: 'every 4 weeks', m1: 'a month', m2: 'every 2 months', m3: 'every 3 months', m6: 'every 6 months', y1: 'a year' }, per = f => PER[f] || C.FREQ[f].toLowerCase();
 export const inDays = d => { const n = C.diffDays(C.today(), d); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`; };
 
