@@ -72,16 +72,25 @@ export function calc(expr) {
    S = { recs: Map(id -> {id,t,u,x,s,d}) }. live(S,'tx') gives [{id, ...d}] without deleted ones. */
 export function makeState() { return { recs: new Map(), cache: {} }; }
 export function put(S, rec) { S.recs.set(rec.id, rec); S.cache = {}; }
+// A damaged record must never stop the app or spoil a total, so it is left out. Nothing is deleted
+const oneDay = d => /^\d{4}-\d{2}-\d{2}$/.test(d), emiOk = e => e && e.id && Number.isInteger(e.n) && e.n > 0 && e.n <= 600 && validDate(e.next) && Number.isFinite(e.a);
+function sound(t, d) {
+  if (t === 'tx') return Number.isFinite(d.a) && oneDay(d.date) && ['in', 'ex', 'tr', 'adj'].includes(d.k) ? d : null;
+  if (t === 'rep') return d.tpl && Number.isFinite(d.tpl.a) && FREQ[d.freq] && validDate(d.start) ? d : null;
+  if (t === 'acc' && d.emi) return Array.isArray(d.emi) && d.emi.every(emiOk) ? d : { ...d, emi: Array.isArray(d.emi) ? d.emi.filter(emiOk) : [] };
+  return d;
+}
+export const unread = S => [...S.recs.values()].filter(r => !r.x && (r.t === 'tx' || r.t === 'rep') && !sound(r.t, r.d)).length;
 export function live(S, t) {
   if (!S.cache[t]) {
-    const out = []; for (const r of S.recs.values()) if (r.t === t && !r.x) out.push({ ...r.d, id: r.id });
+    const out = []; for (const r of S.recs.values()) if (r.t === t && !r.x) { const d = sound(t, r.d); if (d) out.push({ ...d, id: r.id }); }
     if (t === 'tx') out.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.time || '').localeCompare(a.time || '') || (b.c || 0) - (a.c || 0) || (a.id < b.id ? 1 : -1));
     else out.sort((a, b) => (a.o ?? 1e9) - (b.o ?? 1e9) || String(a.name || '').localeCompare(String(b.name || '')));
     S.cache[t] = out;
   }
   return S.cache[t];
 }
-export function get(S, id) { const r = S.recs.get(id); return r && !r.x ? { ...r.d, id } : null; }
+export function get(S, id) { const r = S.recs.get(id), d = r && !r.x && sound(r.t, r.d); return d ? { ...d, id } : null; }
 export const settings = S => S.cache._set || (S.cache._set = { ...DEFAULTS, ...(S.recs.get('settings')?.d || {}) });
 export const kindOf = (S, accId) => { const a = get(S, accId); return a ? (get(S, a.grp)?.kind || 'other') : 'other'; };
 // Debit cards spend straight from their linked bank account
@@ -289,6 +298,22 @@ export function deposits(S) {
 export function withDeposit(S, ids) {
   const out = new Set(ids); for (const id of ids) { const d = depOf(S, id); if (d) out.add(d.id); }
   for (const x of live(S, 'tx')) if (x.dpf && out.has(x.dpf)) out.add(x.id); return [...out];
+}
+
+/* ---------- recently deleted ---------- */
+export const dayOf = ms => { const d = new Date(ms); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+// What belongs to what: a deposit to its expense, what came back to its deposit, a subcategory to its category
+const owner = r => r.t === 'tx' ? r.d.dpf || (r.d.dep ? r.d.exp : '') : r.t === 'cat' ? r.d.par : '';
+export function trash(S, now = Date.now()) {
+  const gone = [...S.recs.values()].filter(r => r.x && r.u > now - 30 * 864e5 && ['tx', 'rep', 'bill', 'bmk', 'memo', 'tag', 'cat', 'cur'].includes(r.t) && !r.d.gone && !r.d.auto0 && Object.keys(r.d).length && sound(r.t, r.d)), by = new Map(gone.map(r => [r.id, { r, parts: [] }])), out = [];
+  const top = r => { let t = r; for (let i = 0; i < 5; i++) { const o = by.get(owner(t))?.r; if (!o || Math.abs(o.u - r.u) > 5000) break; t = o; } return t; };
+  for (const r of gone) { const t = top(r); if (t === r) out.push(by.get(r.id)); else by.get(t.id).parts.push(r); }
+  return out.sort((a, b) => b.r.u - a.r.u).slice(0, 300);
+}
+// Brings it back with its parts, and with what it belongs to if that was deleted too. A repeat goes on from today
+export function untrash(S, { r, parts }, now = today()) {
+  const all = new Map([r, ...parts].map(x => [x.id, x])); for (let o = S.recs.get(owner(r)), i = 0; o?.x && i < 5; o = S.recs.get(owner(o)), i++) all.set(o.id, o);
+  return [...all.values()].map(x => x.t === 'rep' && dayOf(x.u) < now ? { id: x.id, x: 0, d: { ...x.d, after: [x.d.after || '', addDays(now, -1)].sort().pop() } } : { id: x.id, x: 0 });
 }
 
 /* ---------- budgets ---------- */

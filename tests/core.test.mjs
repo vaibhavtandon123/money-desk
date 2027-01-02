@@ -141,3 +141,19 @@ test('remaining is what is free, now or when the month ended', () => {
   assert.deepEqual(line('2027-01-01', '2027-01-31'), { in: 0, ex: 20000, left: 80000 }); assert.deepEqual(line('2027-02-01', '2027-02-28'), { in: 50000, ex: 7000, left: 123000 });
   S.tx({ k: 'tr', a: 15000, acc: 'pg', to: 'acc_bank', date: '2027-01-31' }); assert.equal(line('2027-02-01', '2027-02-28').left, 123000); const f = C.freeMoney(S, now); assert.deepEqual([f.have, f.bills, f.owed, f.free], [145000, 7000, 15000, 123000]);
 });
+
+test('recently deleted brings back an entry with its parts', () => {
+  const S = mk(), now = Date.now(), del = (id, u = now) => { const r = S.recs.get(id); C.put(S, { ...r, x: 1, u }); }, tx = (id, d) => C.put(S, { id, t: 'tx', u: 1, x: 0, d: { date: '2027-01-02', a: 100, acc: 'acc_cash', ...d } }), bring = x => C.untrash(S, x).forEach(w => { const r = S.recs.get(w.id); C.put(S, { ...r, x: 0, d: w.d || r.d }); });
+  tx('e', { k: 'ex', cat: 'cat_ex0' }); tx('dp_e', { k: 'tr', dep: 1, exp: 'e', to: 'acc_dep' }); tx('b', { k: 'tr', acc: 'acc_dep', to: 'acc_cash', dpf: 'dp_e' }); tx('z', { k: 'ex', cat: 'cat_ex0' }); tx('old', { k: 'ex' }); tx('sd_1', { k: 'in', gone: 1 });
+  ['e', 'dp_e', 'b'].forEach(i => del(i)); del('z', now - 864e5); del('old', now - 31 * 864e5); del('sd_1');
+  let l = C.trash(S, now); assert.deepEqual(l.map(x => [x.r.id, x.parts.map(p => p.id).sort()]), [['e', ['b', 'dp_e']], ['z', []]]); bring(l[0]); assert.deepEqual(C.live(S, 'tx').map(x => x.id).sort(), ['b', 'dp_e', 'e']); assert.deepEqual(C.trash(S, now).map(x => x.r.id), ['z']);
+  // only the part was deleted, then the rest: the part brings its owner along
+  del('b', now - 9e6); ['e', 'dp_e'].forEach(i => del(i)); l = C.trash(S, now); assert.deepEqual(l.map(x => x.r.id), ['e', 'b', 'z']); bring(l[1]); assert.ok(C.get(S, 'dp_e') && C.get(S, 'e') && C.get(S, 'b'));
+  // a repeat does not fill the days it was deleted
+  C.put(S, { id: 'r', t: 'rep', u: now - 5 * 864e5, x: 1, d: { start: '2026-12-01', freq: 'd1', tpl: { k: 'ex', a: 5, acc: 'acc_cash', cat: 'cat_ex0' } } }); bring(C.trash(S, now).find(x => x.r.id === 'r')); assert.deepEqual(C.repDates(C.get(S, 'r'), C.today()), [C.today()]);
+});
+test('damaged records are left out and never stop anything', () => {
+  const S = mk(), bad = (id, t, d) => C.put(S, { id, t, u: 1, x: 0, d }); S.tx({ k: 'in', a: 5000, acc: 'acc_bank', date: '2027-01-01', cat: 'cat_in0' });
+  bad('1', 'tx', { k: 'ex', a: 'abc', acc: 'acc_bank', date: '2027-01-01' }); bad('2', 'tx', { k: 'ex', a: 5 }); bad('3', 'tx', { k: 'zz', a: 5, date: '2027-01-01' }); bad('4', 'rep', { tpl: { k: 'ex', a: 5 } }); bad('5', 'rep', { start: '2027-01-01', freq: 'm1' }); bad('p', 'acc', { grp: 'grp_person', name: 'P', emi: [{ id: 'x', n: 5, a: 100 }, null] }); bad('q', 'acc', { grp: 'grp_person', emi: 'no' });
+  assert.equal(C.unread(S), 5); assert.equal(C.balances(S).acc_bank, 5000); assert.deepEqual(C.dueEntries(S, '2027-02-01'), []); assert.deepEqual(C.emis(S, 'p'), []); assert.deepEqual(C.toCollect(S), []); assert.equal(C.freeMoney(S).have, 5000);
+});
