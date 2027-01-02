@@ -15,7 +15,9 @@ const I = {
 };
 export const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${n === 'more' ? '<g stroke-width="3.2">' : ''}<path d="${I[n] || ''}"/>${n === 'more' ? '</g>' : ''}</svg>`;
 export const ib = (n, a, label, v = '') => `<button class="ib" data-a="${a}" data-v="${esc(v)}" aria-label="${esc(label)}" title="${esc(label)}">${ico(n)}</button>`;
-export const empty = (t = 'Nothing here yet', i = 'leaf') => `<div class="empty">${ico(i)}<div>${esc(t)}</div></div>`;
+export const empty = (t = 'Nothing here yet', i = 'leaf', b) => `<div class="empty">${ico(i)}<div>${esc(t)}</div>${b ? `<button class="btn" data-a="${b[1]}">${ico('plus')}${esc(b[0])}</button>` : ''}</div>`;
+// Shown while a list is on its way
+export const skel = (n = 4) => `<div class="sk" role="status" aria-label="Loading">${'<div><i></i><i></i></div>'.repeat(n)}</div>`;
 
 /* ---------- pages ---------- */
 export const stack = [];
@@ -87,13 +89,15 @@ export function form(title, fields, ok = 'Save', { check, extra, text } = {}) {
   v.addEventListener('input', read); v.addEventListener('change', read);
   v.addEventListener('click', e => { const s = e.target.closest('.sw'); if (s) { val[s.dataset.n] = s.getAttribute('aria-checked') !== 'true'; s.setAttribute('aria-checked', val[s.dataset.n]); show(); } const ic = e.target.closest('[data-ic]'); if (ic) { val[ic.dataset.n] = ic.dataset.ic; ic.parentNode.querySelectorAll('[data-ic]').forEach(b => b.setAttribute('aria-checked', b === ic)); } if (e.target.closest('[data-extra]')) v.close({ _extra: true }); });
   const at = $('.pick [aria-checked=true]', v); if (at) at.parentNode.scrollTop = at.offsetTop - at.parentNode.offsetTop - 50;
-  $('form', v).addEventListener('submit', async e => { e.preventDefault(); const b = $('.btn:not(.o)', v); if (b.disabled) return; b.disabled = true; try { const m = await check?.(val); if (m) $('.err', v).textContent = m; else v.close(val); } catch (x) { $('.err', v).textContent = x.message; } b.disabled = false; });
+  $('form', v).addEventListener('submit', async e => { e.preventDefault(); const b = $('.btn:not(.o)', v); if (b.disabled) return; b.disabled = true; const l = b.textContent, slow = setTimeout(() => { b.textContent = 'Please wait'; }, 300); try { const m = await check?.(val); if (m) $('.err', v).textContent = m; else v.close(val); } catch (x) { $('.err', v).textContent = x.message; } clearTimeout(slow); b.textContent = l; b.disabled = false; });
   if (matchMedia('(hover:hover)').matches) $('input,textarea', v)?.focus();
   return v.p;
 }
 
-let tt; export function toast(msg, undo) {
-  const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>Undo</button>' : ''}`; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), undo ? 6000 : 2600);
+const DONE = /^(Saved|Restored|Copied|Added|Moved|Password changed|Ready)| (saved|copied)$/;
+// hold: stays with a spinner until the work is done
+let tt; export function toast(msg, undo, hold) {
+  const t = $('#toast'); t.innerHTML = `${hold ? '<i class="sp"></i>' : DONE.test(msg) ? ico('check') : ''}<span>${esc(msg)}</span>${undo ? '<button>Undo</button>' : ''}`; t.classList.add('on'); clearTimeout(tt); if (!hold) tt = setTimeout(() => t.classList.remove('on'), undo ? 6000 : 2600);
   if (undo) $('button', t).onclick = () => { t.classList.remove('on'); undo(); };
 }
 

@@ -26,7 +26,7 @@ P.deposits = () => push({ title: 'To get back', right: () => ib('plus', 'nw', 'A
 
 async function edit(id) {
   const x = id && g(id), ac = own(), min = x ? x.back + x.lost : 0, v = await form(id ? 'Edit deposit' : 'Add deposit', [{ n: 'name', l: 'What for', v: x?.name, ph: 'Car rental', max: 60 }, { n: 'a', l: 'Amount', t: 'money', v: x ? x.a / 100 : '', ph: '0' }, { n: 'acc', l: 'Paid from', t: 'select', opts: ac, v: has(ac, x?.acc) || has(ac, dev.get('last', {}).exa) || ac[0]?.[0] || '' }, { n: 'date', l: 'Paid on', t: 'date', v: x?.date || C.today() }], 'Save', { extra: id ? 'Delete' : '', text: id ? '' : 'For a deposit only. If it was part of an expense, add the expense and tap Refundable.', check: v => !v.name.trim() ? 'Enter what it is for.' : C.parseAmt(v.a) <= 0 ? 'Enter the amount.' : C.parseAmt(v.a) < min ? `${money(min)} is already recorded.` : !v.acc ? 'Add an account first.' : !C.validDate(v.date) ? 'Choose a date.' : '' });
-  if (!v) return; if (v._extra) { const ids = C.withDeposit(S, [id]); if (!await U.confirm('Delete this deposit?', ids.length > 1 ? 'What came back is deleted too.' : 'The money goes back to the account it was paid from.')) return; await St.remove(...ids); toast('Deleted', () => St.write(ids.map(id => ({ id, x: 0 })))); return 'deleted'; }
+  if (!v) return; if (v._extra) { const ids = C.withDeposit(S, [id]); await St.remove(...ids); toast('Deleted', () => St.write(ids.map(id => ({ id, x: 0 })))); return 'deleted'; }
   await St.write([...base(), tx({ ...(id ? S.recs.get(id).d : {}), k: 'tr', dep: 1, date: v.date, a: C.parseAmt(v.a), acc: v.acc, to: DEP, note: v.name.trim() }, id || St.uid('dp_'))]); toast('Saved');
 }
 async function gotBack(id) {
